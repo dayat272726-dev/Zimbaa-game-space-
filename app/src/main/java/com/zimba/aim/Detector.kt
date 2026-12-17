@@ -48,7 +48,15 @@ class Detector(
         }
     }
 
-    fun start(mediaProjectionIntent: Intent?, resultCode: Int) {
+    /**
+     * Mulai detector.
+     * mediaProjectionIntent + resultCode: dari MainActivity request (dialog "Start recording or casting")
+     * Kalau dua-duanya null/-1 → screen capture tidak aktif, snap tidak jalan (tapi app tetap compile & jalan)
+     */
+    fun start(
+        mediaProjectionIntent: Intent? = null,
+        resultCode: Int = -1
+    ) {
         try {
             interpreter = Interpreter(loadModel())
         } catch (e: Exception) {
