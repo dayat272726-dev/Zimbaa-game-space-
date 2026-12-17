@@ -38,6 +38,11 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.R
+import com.zimba.aim.AimEngine
+import com.zimba.aim.AimInjector
+import com.zimba.aim.Detector
+import com.zimba.aim.HeadshotDragController
+import com.zimba.aim.TouchObserver
 import com.zimba.app.LocaleManager
 import com.zimba.app.MainActivity
 import com.zimba.data.Macro
@@ -45,15 +50,10 @@ import com.zimba.data.MacroEvent
 import com.zimba.data.MacroEventType
 import com.zimba.data.MacroRepository
 import com.zimba.data.TouchSettingsManager
+import com.zimba.gamespace.DisplayStateManager
 import com.zimba.gamespace.GameListManager
 import com.zimba.gamespace.PerGameSettingsRepository
 import com.zimba.monitor.PerformanceMonitor
-import com.zimba.aim.AimEngine
-import com.zimba.aim.AimInjector
-import com.zimba.aim.Detector
-import com.zimba.aim.HeadshotDragController
-import com.zimba.aim.TouchObserver
-import com.zimba.gamespace.DisplayStateManager
 import com.zimba.shizuku.ShizukuHelper
 import com.zimba.tools.CrosshairOverlay
 import com.zimba.tools.MacroTriggerOverlay
@@ -75,7 +75,8 @@ import kotlin.math.roundToInt
 
 /**
  * Foreground service hosting the draggable green-themed Zimba in-game HUD overlay,
- * Macro triggers, TouchInputFilter (Sensitivity & Auto Drag), crosshair, timer, and auto-restore.
+ * Macro triggers, TouchInputFilter (Sensitivity & Auto Drag), crosshair, timer,
+ * Auto Drag Headshot, and auto-restore.
  */
 class FloatingService : Service() {
 
@@ -122,14 +123,16 @@ class FloatingService : Service() {
     private var hasSavedBubblePos: Boolean = false
 
     private var targetGamePackage: String = ""
-    private var touchObserver: TouchObserver? = null
-private var aimController: HeadshotDragController? = null
-private var detector: Detector? = null
-private var aimInjector: AimInjector? = null
-private var watchdogJob: Job? = null
     private var gameWatcherJob: Job? = null
     private var overlaySyncJob: Job? = null
     private var isRestoringOrStopping = false
+
+    // Auto Drag Headshot components
+    private var touchObserver: TouchObserver? = null
+    private var aimController: HeadshotDragController? = null
+    private var detector: Detector? = null
+    private var aimInjector: AimInjector? = null
+    private var watchdogJob: Job? = null
 
     private val isExpandedState = mutableStateOf(false)
     private val hudSectionState = mutableStateOf(HudSection.MAIN)
@@ -177,6 +180,10 @@ private var watchdogJob: Job? = null
         when (intent?.action) {
             ACTION_STOP_RESTORE -> {
                 serviceScope.launch {
+                    if (targetGamePackage.isNotBlank()) {
+                        DisplayStateManager(applicationContext).restore(targetGamePackage)
+                    }
+                    stopAimFeature()
                     cleanupAndRestore(showNotification = true)
                 }
                 return START_NOT_STICKY
@@ -202,6 +209,13 @@ private var watchdogJob: Job? = null
                 startOverlaySyncLoop()
                 startGameExitWatcher()
 
+                // Start Auto Drag Headshot only for FF or FF Max
+                val isFF = pkg == "com.dts.freefireth" || pkg == "com.dts.freefiremax"
+                if (isFF) {
+                    startAimFeature()
+                    startWatchdog(pkg)
+                }
+
                 // Silently prepare touch engine & pointer speed via Shizuku if active
                 if (ShizukuHelper.isActive()) {
                     serviceScope.launch(Dispatchers.IO) {
@@ -226,12 +240,57 @@ private var watchdogJob: Job? = null
         _isRunning.value = false
         gameWatcherJob?.cancel()
         overlaySyncJob?.cancel()
+        watchdogJob?.cancel()
+        stopAimFeature()
+        if (targetGamePackage.isNotBlank()) {
+            serviceScope.launch {
+                DisplayStateManager(applicationContext).restore(targetGamePackage)
+            }
+        }
         removeFloatingOverlay()
         crosshairOverlay.hide()
         timerOverlay.hide()
         touchInputFilter.detach()
         macroTriggerOverlay.hideAll()
         serviceScope.cancel()
+    }
+
+    // === Auto Drag Headshot components ===
+
+    private fun startAimFeature() {
+        if (!Settings.canDrawOverlays(this)) return
+        stopAimFeature()
+        touchObserver = TouchObserver(this).also { it.start() }
+        aimInjector = AimInjector()
+        aimController = HeadshotDragController(
+            resources.displayMetrics.widthPixels,
+            resources.displayMetrics.heightPixels,
+            touchObserver!!,
+            aimInjector!!
+        )
+        detector = Detector(this) { target ->
+            aimController?.onDetection(target)
+        }
+        detector?.start()
+    }
+
+    private fun stopAimFeature() {
+        detector?.stop(); detector = null
+        aimController?.release(); aimController = null
+        touchObserver?.stop(); touchObserver = null
+        aimInjector = null
+    }
+
+    private fun startWatchdog(pkg: String) {
+        watchdogJob?.cancel()
+        watchdogJob = serviceScope.launch {
+            delay(30 * 60 * 1000L)
+            if (pkg.isNotBlank()) {
+                DisplayStateManager(applicationContext).restore(pkg)
+            }
+            stopAimFeature()
+            stopSelf()
+        }
     }
 
     private fun startOverlaySyncLoop() {
@@ -350,6 +409,10 @@ private var watchdogJob: Job? = null
         touchInputFilter.detach()
         macroTriggerOverlay.hideAll()
         removeFloatingOverlay()
+        if (targetGamePackage.isNotBlank()) {
+            DisplayStateManager(applicationContext).restore(targetGamePackage)
+        }
+        stopAimFeature()
         GameListManager.restoreOriginalSettings(this@FloatingService, showNotification = showNotification)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -432,7 +495,7 @@ private var watchdogJob: Job? = null
                             shizukuConnected -> "Auto Drag ON (Shizuku)"
                             else -> "Auto Drag ON (Setup needed)"
                         }
-                    },
+                                 },
                     onToggleCrosshair = {
                         val next = !isCrosshairEnabledState.value
                         isCrosshairEnabledState.value = next
@@ -581,7 +644,7 @@ private var watchdogJob: Job? = null
             }
         }
 
-        // Smooth edge-snap dragging when collapsed
+        // Drag with edge snapping when collapsed
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -747,4 +810,4 @@ private class OverlayLifecycleOwner :
     fun handleLifecycleEvent(event: Lifecycle.Event) {
         lifecycleRegistry.handleLifecycleEvent(event)
     }
-}
+    }
