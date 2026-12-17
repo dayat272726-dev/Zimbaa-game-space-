@@ -16,6 +16,10 @@ class TouchObserver(private val context: Context) {
     @Volatile var lastTouchY: Float = 0f
     @Volatile var lastTouchTime: Long = 0L
 
+    // Snap-to-Head: titik mulai drag (hanya di-set pada ACTION_DOWN, bukan POINTER_DOWN)
+    @Volatile var dragStartX: Float = 0f
+    @Volatile var dragStartY: Float = 0f
+
     fun start() {
         if (overlayView != null) return
         windowManager = context.getSystemService(
@@ -24,12 +28,19 @@ class TouchObserver(private val context: Context) {
         val view = object : View(context) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN,
-                    MotionEvent.ACTION_POINTER_DOWN -> {
+                    MotionEvent.ACTION_DOWN -> {
                         isUserTouching = true
                         lastTouchX = event.rawX
                         lastTouchY = event.rawY
                         lastTouchTime = System.currentTimeMillis()
+                        // Snap: catat titik awal drag
+                        dragStartX = event.rawX
+                        dragStartY = event.rawY
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        // Multi-touch: user masih menyentuh layar, tapi drag start
+                        // tetap dari jari pertama (jangan update dragStartX/Y)
+                        isUserTouching = true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         lastTouchX = event.rawX
