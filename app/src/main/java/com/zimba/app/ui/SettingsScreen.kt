@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -119,14 +120,18 @@ fun SettingsScreen(
         statusMessage = if (granted) "Notification permission granted" else "Notification permission denied"
     }
 
-    val overlayGranted = remember(settingsVersion) { Settings.canDrawOverlays(context) }
+    val overlayGranted = remember(settingsVersion) {
+        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+    }
     val usageStatsGranted = remember(settingsVersion) { hasUsageStatsPermission(context) }
     val notifGranted = remember(settingsVersion) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+            runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
         } else {
             true
         }
@@ -284,12 +289,16 @@ fun SettingsScreen(
                     badgeLabel = strings.grantedLabel,
                     grantLabel = strings.grantBtn,
                     onGrantClick = {
-                        context.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
+                        try {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
                             )
-                        )
+                        } catch (t: Throwable) {
+                            Log.e("Zimba", "SettingsScreen: failed opening overlay settings", t)
+                        }
                     }
                 )
                 PermissionRow(
@@ -298,7 +307,11 @@ fun SettingsScreen(
                     badgeLabel = strings.grantedLabel,
                     grantLabel = strings.grantBtn,
                     onGrantClick = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        } catch (t: Throwable) {
+                            Log.e("Zimba", "SettingsScreen: failed opening usage access settings", t)
+                        }
                     }
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -308,7 +321,11 @@ fun SettingsScreen(
                         badgeLabel = strings.grantedLabel,
                         grantLabel = strings.grantBtn,
                         onGrantClick = {
-                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            try {
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } catch (t: Throwable) {
+                                Log.e("Zimba", "SettingsScreen: failed launching notification permission", t)
+                            }
                         }
                     )
                 }
@@ -320,7 +337,11 @@ fun SettingsScreen(
                     badgeLabel = if (shizukuReady && !accConnected) strings.grantedShizukuLabel else strings.grantedLabel,
                     grantLabel = strings.grantBtn,
                     onGrantClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        } catch (t: Throwable) {
+                            Log.e("Zimba", "SettingsScreen: failed opening accessibility settings", t)
+                        }
                     }
                 )
             }

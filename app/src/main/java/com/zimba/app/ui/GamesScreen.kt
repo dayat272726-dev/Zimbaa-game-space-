@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -124,13 +125,21 @@ fun GamesScreen(
     var statusBanner by remember { mutableStateOf("") }
 
     val playerId = remember {
-        val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-            ?: "1EC39B43"
-        raw.takeLast(8).uppercase(Locale.US)
+        runCatching {
+            val raw = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                ?: "1EC39B43"
+            raw.takeLast(8).uppercase(Locale.US)
+        }.onFailure { t ->
+            Log.e("Zimba", "GamesScreen: failed reading ANDROID_ID", t)
+        }.getOrDefault("1EC39B43")
     }
 
     LaunchedEffect(settingsVersion) {
-        games = GameListManager.loadInstalledGames(context)
+        runCatching {
+            games = GameListManager.loadInstalledGames(context.applicationContext)
+        }.onFailure { t ->
+            Log.e("Zimba", "GamesScreen: loadInstalledGames failed", t)
+        }
     }
 
     if (showGameSpaceConsole) {
@@ -461,24 +470,39 @@ fun GamesScreen(
                     onClick = {
                         readyToPlayGame = null
                         if (useGameSpaceMode) {
-                            if (!Settings.canDrawOverlays(context)) {
+                            val canDraw = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+                            if (!canDraw) {
                                 statusBanner = "Grant Overlay permission for Floating HUD"
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
                                     )
-                                )
+                                }.onFailure { t ->
+                                    Log.e("Zimba", "GamesScreen: failed opening overlay permission", t)
+                                }
                             } else {
                                 scope.launch {
-                                    val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
-                                    statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                                    runCatching {
+                                        val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
+                                        statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                                    }.onFailure { t ->
+                                        Log.e("Zimba", "GamesScreen: activateBoostAndLaunch failed", t)
+                                        statusBanner = t.message ?: "Launch error"
+                                    }
                                 }
                             }
                         } else {
-                            context.packageManager.getLaunchIntentForPackage(game.packageName)?.let {
-                                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(it)
+                            runCatching {
+                                context.packageManager.getLaunchIntentForPackage(game.packageName)?.let {
+                                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    context.startActivity(it)
+                                }
+                            }.onFailure { t ->
+                                Log.e("Zimba", "GamesScreen: direct game launch failed", t)
+                                statusBanner = t.message ?: "Launch error"
                             }
                         }
                     },
@@ -790,14 +814,17 @@ private fun GameGridCard(
 private fun drawableToBitmap(drawable: Drawable?): Bitmap? {
     if (drawable == null) return null
     return try {
-        val w = drawable.intrinsicWidth.coerceAtLeast(96)
-        val h = drawable.intrinsicHeight.coerceAtLeast(96)
+        val rawW = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96
+        val rawH = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96
+        val w = rawW.coerceIn(48, 192)
+        val h = rawH.coerceIn(48, 192)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
         bitmap
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        Log.e("Zimba", "drawableToBitmap failed", t)
         null
     }
 }

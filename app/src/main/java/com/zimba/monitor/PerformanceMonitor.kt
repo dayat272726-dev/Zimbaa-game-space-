@@ -8,8 +8,11 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Choreographer
 import com.zimba.shizuku.ShizukuHelper
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,9 +47,13 @@ data class PerformanceMetrics(
  */
 object PerformanceMonitor {
 
+    private const val TAG = "Zimba"
     const val HEAT_ALERT_THRESHOLD_C = 42.0f
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "PerformanceMonitor coroutine error", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private var monitorJob: Job? = null
 
     private val _metrics = MutableStateFlow(PerformanceMetrics())
@@ -85,29 +92,39 @@ object PerformanceMonitor {
     ) {
         if (monitorJob?.isActive == true) return
         val appContext = context.applicationContext
-        startChoreographerFallback()
+        try {
+            startChoreographerFallback()
+        } catch (t: Throwable) {
+            Log.e(TAG, "PerformanceMonitor.startChoreographerFallback failed", t)
+        }
 
         monitorJob = scope.launch {
             while (isActive) {
-                val targetPkg = targetPackageProvider().orEmpty()
-                val activePkg = readForegroundPackage(appContext)
-                val pkgForFps = targetPkg.ifBlank { activePkg }
+                try {
+                    val targetPkg = targetPackageProvider().orEmpty()
+                    val activePkg = readForegroundPackage(appContext)
+                    val pkgForFps = targetPkg.ifBlank { activePkg }
 
-                val (fps, fpsSource) = readFps(pkgForFps)
-                val (tempC, tempSource) = readTemperature(appContext)
-                val (ping, pingSource) = readPing()
+                    val (fps, fpsSource) = readFps(pkgForFps)
+                    val (tempC, tempSource) = readTemperature(appContext)
+                    val (ping, pingSource) = readPing()
 
-                _metrics.value = PerformanceMetrics(
-                    fps = fps,
-                    temperatureC = tempC,
-                    pingMs = ping,
-                    isOverheating = tempC > HEAT_ALERT_THRESHOLD_C,
-                    activePackage = activePkg,
-                    fpsSource = fpsSource,
-                    tempSource = tempSource,
-                    pingSource = pingSource,
-                    lastUpdatedMs = System.currentTimeMillis()
-                )
+                    _metrics.value = PerformanceMetrics(
+                        fps = fps,
+                        temperatureC = tempC,
+                        pingMs = ping,
+                        isOverheating = tempC > HEAT_ALERT_THRESHOLD_C,
+                        activePackage = activePkg,
+                        fpsSource = fpsSource,
+                        tempSource = tempSource,
+                        pingSource = pingSource,
+                        lastUpdatedMs = System.currentTimeMillis()
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Log.e(TAG, "PerformanceMonitor polling iteration failed", t)
+                }
                 delay(1000L)
             }
         }
@@ -239,13 +256,17 @@ object PerformanceMonitor {
         }
 
         // 2. Standard Android BatteryManager Intent sticky broadcast fallback
-        val batteryIntent = context.registerReceiver(
-            null,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        )
-        val rawBatteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
-        if (rawBatteryTemp > 0) {
-            return (rawBatteryTemp / 10f) to "Battery"
+        try {
+            val batteryIntent = context.registerReceiver(
+                null,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            )
+            val rawBatteryTemp = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            if (rawBatteryTemp > 0) {
+                return (rawBatteryTemp / 10f) to "Battery"
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "PerformanceMonitor.readTemperature BatteryManager failed", t)
         }
 
         return 34.5f to "Estimated"

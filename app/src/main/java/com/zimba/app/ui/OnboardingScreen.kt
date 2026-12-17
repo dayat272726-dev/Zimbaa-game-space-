@@ -2,6 +2,7 @@ package com.zimba.app.ui
 
 import android.content.Intent
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zimba.app.LocalZimbaErrorReporter
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaCardBorder
 import com.zimba.app.ui.theme.ZimbaCardElevated
@@ -106,6 +109,16 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val errorReporter = LocalZimbaErrorReporter.current
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            Log.d("Zimba", "OnboardingScreen entered (connected=${privilegeState.isConnected})")
+            ShizukuHelper.refreshState(context.applicationContext)
+        }.onFailure { t ->
+            errorReporter("OnboardingScreen.LaunchedEffect", t)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -152,8 +165,12 @@ fun OnboardingScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            ShizukuHelper.requestPermission()
-                            ShizukuHelper.refreshState(context)
+                            runCatching {
+                                ShizukuHelper.requestPermission()
+                                ShizukuHelper.refreshState(context.applicationContext)
+                            }.onFailure { t ->
+                                errorReporter("OnboardingScreen.grantShizuku", t)
+                            }
                         },
                         enabled = privilegeState.isBinderAlive && !privilegeState.hasPermission,
                         colors = ButtonDefaults.buttonColors(
@@ -170,9 +187,13 @@ fun OnboardingScreen(
                     if (privilegeState.shizukuInstalled) {
                         OutlinedButton(
                             onClick = {
-                                context.packageManager
-                                    .getLaunchIntentForPackage(ShizukuHelper.SHIZUKU_PACKAGE)
-                                    ?.let { context.startActivity(it) }
+                                runCatching {
+                                    context.packageManager
+                                        .getLaunchIntentForPackage(ShizukuHelper.SHIZUKU_PACKAGE)
+                                        ?.let { context.startActivity(it) }
+                                }.onFailure { t ->
+                                    errorReporter("OnboardingScreen.openShizuku", t)
+                                }
                             },
                             border = BorderStroke(1.dp, ZimbaForestGreen),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ZimbaNeonGreen)
@@ -213,8 +234,13 @@ fun OnboardingScreen(
                                 context.startActivity(
                                     Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
                                 )
-                            } catch (_: Throwable) {
-                                context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                            } catch (t: Throwable) {
+                                Log.e("Zimba", "OnboardingScreen: dev options unavailable, trying settings", t)
+                                try {
+                                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                } catch (fallbackErr: Throwable) {
+                                    errorReporter("OnboardingScreen.openSettings", fallbackErr)
+                                }
                             }
                         },
                         border = BorderStroke(1.dp, ZimbaForestGreen),
@@ -253,7 +279,13 @@ fun OnboardingScreen(
                     )
                     Switch(
                         checked = privilegeState.useRootFallback,
-                        onCheckedChange = { ShizukuHelper.setUseRootFallback(it) },
+                        onCheckedChange = { enabled ->
+                            runCatching {
+                                ShizukuHelper.setUseRootFallback(enabled)
+                            }.onFailure { t ->
+                                errorReporter("OnboardingScreen.rootFallback", t)
+                            }
+                        },
                         enabled = privilegeState.isRootAvailable,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.Black,
@@ -268,7 +300,13 @@ fun OnboardingScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Button(
-            onClick = onContinue,
+            onClick = {
+                runCatching {
+                    onContinue()
+                }.onFailure { t ->
+                    errorReporter("OnboardingScreen.onContinue", t)
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)

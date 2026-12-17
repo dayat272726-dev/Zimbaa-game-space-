@@ -203,7 +203,11 @@ fun TouchControlScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            } catch (t: Throwable) {
+                                android.util.Log.e("Zimba", "TouchControlScreen: failed opening accessibility settings", t)
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ZimbaForestGreen,

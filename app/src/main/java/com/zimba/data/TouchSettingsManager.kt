@@ -1,19 +1,23 @@
 package com.zimba.data
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -66,7 +70,11 @@ object TouchSettingsManager {
     private val KEY_MONITOR_MINI_VISIBLE = booleanPreferencesKey("monitor_mini_visible")
     private val KEY_ACCIDENTAL_TOUCH_GUARD = booleanPreferencesKey("accidental_touch_guard")
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private const val TAG = "Zimba"
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "TouchSettingsManager coroutine error", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private val _settings = MutableStateFlow(TouchSettings())
     val settingsFlow: StateFlow<TouchSettings> = _settings.asStateFlow()
 
@@ -81,57 +89,69 @@ object TouchSettingsManager {
         initialized = true
         val appContext = context.applicationContext
         scope.launch {
-            appContext.touchDataStore.data
-                .map { prefs ->
-                    TouchSettings(
-                        sensitivityEnabled = prefs[KEY_SENSITIVITY_ENABLED] ?: false,
-                        touchAcceleration = prefs[KEY_TOUCH_ACCELERATION] ?: false,
-                        pointerSpeed = (prefs[KEY_POINTER_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
-                        touchDelayMs = (prefs[KEY_TOUCH_DELAY_MS] ?: 0).coerceIn(0, 30),
-                        axisXScale = (prefs[KEY_AXIS_X_SCALE] ?: 1.36f).coerceIn(0.5f, 2.0f),
-                        axisYScale = (prefs[KEY_AXIS_Y_SCALE] ?: 1.73f).coerceIn(0.5f, 2.0f),
-                        autodragEnabled = prefs[KEY_AUTODRAG_ENABLED] ?: false,
-                        autodragStrength = (prefs[KEY_AUTODRAG_STRENGTH] ?: 50).coerceIn(0, 100),
-                        autodragDamping = (prefs[KEY_AUTODRAG_DAMPING] ?: 0.25f).coerceIn(0.1f, 0.5f),
-                        autodragStraighten = (prefs[KEY_AUTODRAG_STRAIGHTEN] ?: 5.0f).coerceIn(0f, 15f),
-                        autodragMaxDistance = (prefs[KEY_AUTODRAG_MAX_DIST] ?: 500).coerceIn(200, 800),
-                        dragAreaXPct = (prefs[KEY_DRAG_X_PCT] ?: 0.58f).coerceIn(0.1f, 0.9f),
-                        dragAreaYPct = (prefs[KEY_DRAG_Y_PCT] ?: 0.62f).coerceIn(0.1f, 0.9f),
-                        dragAreaWidthPct = (prefs[KEY_DRAG_W_PCT] ?: 0.28f).coerceIn(0.12f, 0.8f),
-                        dragAreaHeightPct = (prefs[KEY_DRAG_H_PCT] ?: 0.30f).coerceIn(0.12f, 0.8f),
-                        macroOverlayVisible = prefs[KEY_MACRO_OVERLAY_VISIBLE] ?: false,
-                        monitorMiniVisible = prefs[KEY_MONITOR_MINI_VISIBLE] ?: false,
-                        accidentalTouchGuard = prefs[KEY_ACCIDENTAL_TOUCH_GUARD] ?: false
-                    )
-                }
-                .collect { loaded ->
-                    _settings.value = loaded
-                }
+            try {
+                appContext.touchDataStore.data
+                    .catch { t ->
+                        Log.e(TAG, "TouchSettingsManager DataStore read error", t)
+                        emit(emptyPreferences())
+                    }
+                    .map { prefs ->
+                        TouchSettings(
+                            sensitivityEnabled = prefs[KEY_SENSITIVITY_ENABLED] ?: false,
+                            touchAcceleration = prefs[KEY_TOUCH_ACCELERATION] ?: false,
+                            pointerSpeed = (prefs[KEY_POINTER_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+                            touchDelayMs = (prefs[KEY_TOUCH_DELAY_MS] ?: 0).coerceIn(0, 30),
+                            axisXScale = (prefs[KEY_AXIS_X_SCALE] ?: 1.36f).coerceIn(0.5f, 2.0f),
+                            axisYScale = (prefs[KEY_AXIS_Y_SCALE] ?: 1.73f).coerceIn(0.5f, 2.0f),
+                            autodragEnabled = prefs[KEY_AUTODRAG_ENABLED] ?: false,
+                            autodragStrength = (prefs[KEY_AUTODRAG_STRENGTH] ?: 50).coerceIn(0, 100),
+                            autodragDamping = (prefs[KEY_AUTODRAG_DAMPING] ?: 0.25f).coerceIn(0.1f, 0.5f),
+                            autodragStraighten = (prefs[KEY_AUTODRAG_STRAIGHTEN] ?: 5.0f).coerceIn(0f, 15f),
+                            autodragMaxDistance = (prefs[KEY_AUTODRAG_MAX_DIST] ?: 500).coerceIn(200, 800),
+                            dragAreaXPct = (prefs[KEY_DRAG_X_PCT] ?: 0.58f).coerceIn(0.1f, 0.9f),
+                            dragAreaYPct = (prefs[KEY_DRAG_Y_PCT] ?: 0.62f).coerceIn(0.1f, 0.9f),
+                            dragAreaWidthPct = (prefs[KEY_DRAG_W_PCT] ?: 0.28f).coerceIn(0.12f, 0.8f),
+                            dragAreaHeightPct = (prefs[KEY_DRAG_H_PCT] ?: 0.30f).coerceIn(0.12f, 0.8f),
+                            macroOverlayVisible = prefs[KEY_MACRO_OVERLAY_VISIBLE] ?: false,
+                            monitorMiniVisible = prefs[KEY_MONITOR_MINI_VISIBLE] ?: false,
+                            accidentalTouchGuard = prefs[KEY_ACCIDENTAL_TOUCH_GUARD] ?: false
+                        )
+                    }
+                    .collect { loaded ->
+                        _settings.value = loaded
+                    }
+            } catch (t: Throwable) {
+                Log.e(TAG, "TouchSettingsManager.init failed", t)
+            }
         }
     }
 
     suspend fun update(context: Context, transform: (TouchSettings) -> TouchSettings) {
         val next = transform(_settings.value)
         _settings.value = next
-        context.applicationContext.touchDataStore.edit { prefs ->
-            prefs[KEY_SENSITIVITY_ENABLED] = next.sensitivityEnabled
-            prefs[KEY_TOUCH_ACCELERATION] = next.touchAcceleration
-            prefs[KEY_POINTER_SPEED] = next.pointerSpeed.coerceIn(0.5f, 2.0f)
-            prefs[KEY_TOUCH_DELAY_MS] = next.touchDelayMs.coerceIn(0, 30)
-            prefs[KEY_AXIS_X_SCALE] = next.axisXScale.coerceIn(0.5f, 2.0f)
-            prefs[KEY_AXIS_Y_SCALE] = next.axisYScale.coerceIn(0.5f, 2.0f)
-            prefs[KEY_AUTODRAG_ENABLED] = next.autodragEnabled
-            prefs[KEY_AUTODRAG_STRENGTH] = next.autodragStrength.coerceIn(0, 100)
-            prefs[KEY_AUTODRAG_DAMPING] = next.autodragDamping.coerceIn(0.1f, 0.5f)
-            prefs[KEY_AUTODRAG_STRAIGHTEN] = next.autodragStraighten.coerceIn(0f, 15f)
-            prefs[KEY_AUTODRAG_MAX_DIST] = next.autodragMaxDistance.coerceIn(200, 800)
-            prefs[KEY_DRAG_X_PCT] = next.dragAreaXPct.coerceIn(0.1f, 0.9f)
-            prefs[KEY_DRAG_Y_PCT] = next.dragAreaYPct.coerceIn(0.1f, 0.9f)
-            prefs[KEY_DRAG_W_PCT] = next.dragAreaWidthPct.coerceIn(0.12f, 0.8f)
-            prefs[KEY_DRAG_H_PCT] = next.dragAreaHeightPct.coerceIn(0.12f, 0.8f)
-            prefs[KEY_MACRO_OVERLAY_VISIBLE] = next.macroOverlayVisible
-            prefs[KEY_MONITOR_MINI_VISIBLE] = next.monitorMiniVisible
-            prefs[KEY_ACCIDENTAL_TOUCH_GUARD] = next.accidentalTouchGuard
+        try {
+            context.applicationContext.touchDataStore.edit { prefs ->
+                prefs[KEY_SENSITIVITY_ENABLED] = next.sensitivityEnabled
+                prefs[KEY_TOUCH_ACCELERATION] = next.touchAcceleration
+                prefs[KEY_POINTER_SPEED] = next.pointerSpeed.coerceIn(0.5f, 2.0f)
+                prefs[KEY_TOUCH_DELAY_MS] = next.touchDelayMs.coerceIn(0, 30)
+                prefs[KEY_AXIS_X_SCALE] = next.axisXScale.coerceIn(0.5f, 2.0f)
+                prefs[KEY_AXIS_Y_SCALE] = next.axisYScale.coerceIn(0.5f, 2.0f)
+                prefs[KEY_AUTODRAG_ENABLED] = next.autodragEnabled
+                prefs[KEY_AUTODRAG_STRENGTH] = next.autodragStrength.coerceIn(0, 100)
+                prefs[KEY_AUTODRAG_DAMPING] = next.autodragDamping.coerceIn(0.1f, 0.5f)
+                prefs[KEY_AUTODRAG_STRAIGHTEN] = next.autodragStraighten.coerceIn(0f, 15f)
+                prefs[KEY_AUTODRAG_MAX_DIST] = next.autodragMaxDistance.coerceIn(200, 800)
+                prefs[KEY_DRAG_X_PCT] = next.dragAreaXPct.coerceIn(0.1f, 0.9f)
+                prefs[KEY_DRAG_Y_PCT] = next.dragAreaYPct.coerceIn(0.1f, 0.9f)
+                prefs[KEY_DRAG_W_PCT] = next.dragAreaWidthPct.coerceIn(0.12f, 0.8f)
+                prefs[KEY_DRAG_H_PCT] = next.dragAreaHeightPct.coerceIn(0.12f, 0.8f)
+                prefs[KEY_MACRO_OVERLAY_VISIBLE] = next.macroOverlayVisible
+                prefs[KEY_MONITOR_MINI_VISIBLE] = next.monitorMiniVisible
+                prefs[KEY_ACCIDENTAL_TOUCH_GUARD] = next.accidentalTouchGuard
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "TouchSettingsManager.update failed", t)
         }
     }
 

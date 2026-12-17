@@ -1,6 +1,7 @@
 package com.zimba.data
 
 import android.content.Context
+import android.util.Log
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
@@ -15,10 +16,13 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -109,8 +113,12 @@ abstract class ZimbaMacroDatabase : RoomDatabase() {
  */
 object MacroRepository {
 
+    private const val TAG = "Zimba"
     private var database: ZimbaMacroDatabase? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "MacroRepository coroutine error", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     private fun db(context: Context): ZimbaMacroDatabase {
         return database ?: synchronized(this) {
@@ -123,23 +131,56 @@ object MacroRepository {
     }
 
     fun initAndSeedIfEmpty(context: Context) {
-        val dao = db(context).macroDao()
+        val appContext = context.applicationContext
         scope.launch {
-            if (dao.getAllSync().isEmpty()) {
-                seedDefaults(dao)
+            try {
+                val dao = db(appContext).macroDao()
+                if (dao.getAllSync().isEmpty()) {
+                    seedDefaults(dao)
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "MacroRepository.initAndSeedIfEmpty failed", t)
             }
         }
     }
 
-    fun getAll(context: Context): Flow<List<Macro>> = db(context).macroDao().getAll()
+    fun getAll(context: Context): Flow<List<Macro>> {
+        return try {
+            db(context).macroDao().getAll().catch { t ->
+                Log.e(TAG, "MacroRepository.getAll flow error", t)
+                emit(emptyList())
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "MacroRepository.getAll setup error", t)
+            flowOf(emptyList())
+        }
+    }
 
-    suspend fun getAllSync(context: Context): List<Macro> = db(context).macroDao().getAllSync()
+    suspend fun getAllSync(context: Context): List<Macro> = try {
+        db(context).macroDao().getAllSync()
+    } catch (t: Throwable) {
+        Log.e(TAG, "MacroRepository.getAllSync failed", t)
+        emptyList()
+    }
 
-    suspend fun getEventsForMacro(context: Context, macroId: Long): List<MacroEvent> =
+    suspend fun getEventsForMacro(context: Context, macroId: Long): List<MacroEvent> = try {
         db(context).macroDao().getEventsForMacro(macroId)
+    } catch (t: Throwable) {
+        Log.e(TAG, "MacroRepository.getEventsForMacro failed", t)
+        emptyList()
+    }
 
-    fun observeEventsForMacro(context: Context, macroId: Long): Flow<List<MacroEvent>> =
-        db(context).macroDao().observeEventsForMacro(macroId)
+    fun observeEventsForMacro(context: Context, macroId: Long): Flow<List<MacroEvent>> {
+        return try {
+            db(context).macroDao().observeEventsForMacro(macroId).catch { t ->
+                Log.e(TAG, "MacroRepository.observeEventsForMacro flow error", t)
+                emit(emptyList())
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "MacroRepository.observeEventsForMacro setup error", t)
+            flowOf(emptyList())
+        }
+    }
 
     suspend fun saveMacroWithEvents(
         context: Context,

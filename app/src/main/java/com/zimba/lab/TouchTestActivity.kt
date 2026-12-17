@@ -204,9 +204,13 @@ fun GameLabContent(
     var saveFeedback by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        installedGames = GameListManager.loadInstalledGames(context)
-        if (installedGames.isNotEmpty()) {
-            selectedGamePkg = installedGames.first().packageName
+        runCatching {
+            installedGames = GameListManager.loadInstalledGames(context.applicationContext)
+            if (installedGames.isNotEmpty()) {
+                selectedGamePkg = installedGames.first().packageName
+            }
+        }.onFailure { t ->
+            android.util.Log.e("Zimba", "GameLabContent: loadInstalledGames failed", t)
         }
     }
 

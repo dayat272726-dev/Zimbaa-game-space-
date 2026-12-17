@@ -1,5 +1,6 @@
 package com.zimba.app
 
+import android.util.Log
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -67,11 +69,20 @@ private data class ZimbaNavItem(
 fun ZimbaMainShell(
     onOpenActivationGuide: () -> Unit
 ) {
+    val errorReporter = LocalZimbaErrorReporter.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val privilegeState by ShizukuHelper.state.collectAsState()
     val strings = LocaleManager.rememberStrings()
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            Log.d("Zimba", "ZimbaMainShell entered (route=$currentRoute)")
+        }.onFailure { t ->
+            errorReporter("ZimbaMainShell.LaunchedEffect", t)
+        }
+    }
 
     val navItems = listOf(
         ZimbaNavItem(
@@ -125,12 +136,16 @@ fun ZimbaMainShell(
                         selected = selected,
                         onClick = {
                             if (currentRoute != item.route) {
-                                navController.navigate(item.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                try {
+                                    navController.navigate(item.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                } catch (t: Throwable) {
+                                    errorReporter("ZimbaMainShell.navigate(${item.route})", t)
                                 }
                             }
                         },

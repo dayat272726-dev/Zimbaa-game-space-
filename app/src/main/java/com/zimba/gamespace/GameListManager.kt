@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.media.audiofx.Equalizer
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.example.R
@@ -81,39 +82,48 @@ object GameListManager {
             }
 
             val detected = installedApps.mapNotNull { appInfo ->
-                if (appInfo.packageName == context.packageName) return@mapNotNull null
-                val launchIntent = pm.getLaunchIntentForPackage(appInfo.packageName) ?: return@mapNotNull null
-                val isCategoryGame = appInfo.category == ApplicationInfo.CATEGORY_GAME
-                @Suppress("DEPRECATION")
-                val isLegacyGame = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-                val isKnown = appInfo.packageName in KNOWN_GAME_PACKAGES
-                val isPinned = appInfo.packageName in pinned
+                try {
+                    if (appInfo.packageName == context.packageName) return@mapNotNull null
+                    pm.getLaunchIntentForPackage(appInfo.packageName) ?: return@mapNotNull null
+                    val isCategoryGame = appInfo.category == ApplicationInfo.CATEGORY_GAME
+                    @Suppress("DEPRECATION")
+                    val isLegacyGame = (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                    val isKnown = appInfo.packageName in KNOWN_GAME_PACKAGES
+                    val isPinned = appInfo.packageName in pinned
 
-                if (isCategoryGame || isLegacyGame || isKnown || isPinned) {
-                    val label = pm.getApplicationLabel(appInfo).toString()
-                    val icon = try {
-                        pm.getApplicationIcon(appInfo)
-                    } catch (_: Throwable) {
+                    if (isCategoryGame || isLegacyGame || isKnown || isPinned) {
+                        val label = try {
+                            pm.getApplicationLabel(appInfo).toString()
+                        } catch (_: Throwable) {
+                            appInfo.packageName
+                        }
+                        val icon = try {
+                            pm.getApplicationIcon(appInfo)
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        val badge = when {
+                            appInfo.packageName == FF_MAX_PACKAGE -> "FF MAX"
+                            isCategoryGame || isLegacyGame -> "GAME"
+                            isPinned -> "CUSTOM"
+                            else -> "KNOWN"
+                        }
+                        GameAppInfo(
+                            packageName = appInfo.packageName,
+                            label = label,
+                            icon = icon,
+                            isInstalled = true,
+                            categoryBadge = badge,
+                            isFfMax = appInfo.packageName == FF_MAX_PACKAGE
+                        )
+                    } else {
                         null
                     }
-                    val badge = when {
-                        appInfo.packageName == FF_MAX_PACKAGE -> "FF MAX"
-                        isCategoryGame || isLegacyGame -> "GAME"
-                        isPinned -> "CUSTOM"
-                        else -> "KNOWN"
-                    }
-                    GameAppInfo(
-                        packageName = appInfo.packageName,
-                        label = label,
-                        icon = icon,
-                        isInstalled = true,
-                        categoryBadge = badge,
-                        isFfMax = appInfo.packageName == FF_MAX_PACKAGE
-                    )
-                } else {
+                } catch (t: Throwable) {
+                    Log.e("Zimba", "Skipping broken package during game scan: ${appInfo.packageName}", t)
                     null
                 }
-            }.sortedWith(
+            }.distinctBy { it.packageName }.sortedWith(
                 compareByDescending<GameAppInfo> { it.isFfMax }
                     .thenBy { it.label.lowercase() }
             )
@@ -138,25 +148,35 @@ object GameListManager {
             }
 
             installedApps.mapNotNull { appInfo ->
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                if (isSystem ||
-                    appInfo.packageName == context.packageName ||
-                    appInfo.packageName == ShizukuHelper.SHIZUKU_PACKAGE
-                ) {
-                    return@mapNotNull null
-                }
-                pm.getLaunchIntentForPackage(appInfo.packageName) ?: return@mapNotNull null
-                BackgroundAppInfo(
-                    packageName = appInfo.packageName,
-                    label = pm.getApplicationLabel(appInfo).toString(),
-                    icon = try {
-                        pm.getApplicationIcon(appInfo)
+                try {
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    if (isSystem ||
+                        appInfo.packageName == context.packageName ||
+                        appInfo.packageName == ShizukuHelper.SHIZUKU_PACKAGE
+                    ) {
+                        return@mapNotNull null
+                    }
+                    pm.getLaunchIntentForPackage(appInfo.packageName) ?: return@mapNotNull null
+                    val label = try {
+                        pm.getApplicationLabel(appInfo).toString()
                     } catch (_: Throwable) {
-                        null
-                    },
-                    selectedForKill = appInfo.packageName in selectedSet
-                )
-            }.sortedBy { it.label.lowercase() }
+                        appInfo.packageName
+                    }
+                    BackgroundAppInfo(
+                        packageName = appInfo.packageName,
+                        label = label,
+                        icon = try {
+                            pm.getApplicationIcon(appInfo)
+                        } catch (_: Throwable) {
+                            null
+                        },
+                        selectedForKill = appInfo.packageName in selectedSet
+                    )
+                } catch (t: Throwable) {
+                    Log.e("Zimba", "Skipping broken package during app scan: ${appInfo.packageName}", t)
+                    null
+                }
+            }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
         }
 
     /**

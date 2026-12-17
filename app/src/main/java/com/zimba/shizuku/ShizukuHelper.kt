@@ -3,6 +3,7 @@ package com.zimba.shizuku
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,25 +87,29 @@ object ShizukuHelper {
         }
 
     fun init(context: Context) {
-        if (!initialized) {
-            initialized = true
-            try {
-                Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
-                Shizuku.addBinderDeadListener(binderDeadListener)
-                Shizuku.addRequestPermissionResultListener(permissionResultListener)
-            } catch (_: Throwable) {
-                // Safe guard in Robolectric / test environments
+        try {
+            if (!initialized) {
+                initialized = true
+                try {
+                    Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+                    Shizuku.addBinderDeadListener(binderDeadListener)
+                    Shizuku.addRequestPermissionResultListener(permissionResultListener)
+                } catch (t: Throwable) {
+                    Log.e("Zimba", "Shizuku listener registration skipped/failed", t)
+                }
             }
+            val installed = isPackageInstalled(context, SHIZUKU_PACKAGE)
+            val rootFound = checkRootBinary()
+            _state.update {
+                it.copy(
+                    shizukuInstalled = installed,
+                    isRootAvailable = rootFound
+                )
+            }
+            refreshState()
+        } catch (t: Throwable) {
+            Log.e("Zimba", "ShizukuHelper.init failed", t)
         }
-        val installed = isPackageInstalled(context, SHIZUKU_PACKAGE)
-        val rootFound = checkRootBinary()
-        _state.update {
-            it.copy(
-                shizukuInstalled = installed,
-                isRootAvailable = rootFound
-            )
-        }
-        refreshState()
     }
 
     fun refreshState(context: Context? = null) {
@@ -306,15 +311,19 @@ object ShizukuHelper {
     }
 
     private fun checkRootBinary(): Boolean {
-        val paths = arrayOf(
-            "/system/bin/su",
-            "/system/xbin/su",
-            "/sbin/su",
-            "/su/bin/su",
-            "/data/local/xbin/su",
-            "/data/local/bin/su"
-        )
-        return paths.any { java.io.File(it).exists() }
+        return try {
+            val paths = arrayOf(
+                "/system/bin/su",
+                "/system/xbin/su",
+                "/sbin/su",
+                "/su/bin/su",
+                "/data/local/xbin/su",
+                "/data/local/bin/su"
+            )
+            paths.any { java.io.File(it).exists() }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean {

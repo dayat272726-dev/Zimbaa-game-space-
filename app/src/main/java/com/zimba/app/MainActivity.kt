@@ -32,12 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,12 +56,20 @@ import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaLightGreen
 import com.zimba.app.ui.theme.ZimbaNeonGreen
 import com.zimba.app.ui.theme.ZimbaTheme
+import com.zimba.data.MacroRepository
+import com.zimba.data.TouchSettingsManager
 import com.zimba.gamespace.GameListManager
 import com.zimba.gamespace.PerGameSettingsRepository
 import com.zimba.monitor.PerformanceMonitor
 import com.zimba.shizuku.ShizukuHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+val LocalZimbaErrorReporter = staticCompositionLocalOf<(String, Throwable) -> Unit> {
+    { location, throwable ->
+        Log.e("Zimba", "Compose error at $location", throwable)
+    }
+}
 
 private enum class AppStage {
     SPLASH,
@@ -142,62 +152,128 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         instance = this
-        enableEdgeToEdge()
-        PerGameSettingsRepository.init(this)
-        ShizukuHelper.init(this)
-        PerformanceMonitor.startMonitoring(this) {
-            PerGameSettingsRepository.getActiveSnapshot(this)?.activeGamePackage
+
+        try {
+            enableEdgeToEdge()
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: enableEdgeToEdge failed", t)
         }
 
-        setContent {
-            ZimbaTheme {
-                val privilegeState by ShizukuHelper.state.collectAsState()
-                val onboardingDone = remember {
-                    PerGameSettingsRepository.isOnboardingCompleted(this)
+        val appCtx = applicationContext
+        try {
+            PerGameSettingsRepository.init(appCtx)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: PerGameSettingsRepository.init failed", t)
+        }
+        try {
+            LocaleManager.init(appCtx)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: LocaleManager.init failed", t)
+        }
+        try {
+            TouchSettingsManager.init(appCtx)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: TouchSettingsManager.init failed", t)
+        }
+        try {
+            MacroRepository.initAndSeedIfEmpty(appCtx)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: MacroRepository.initAndSeedIfEmpty failed", t)
+        }
+        try {
+            ShizukuHelper.init(appCtx)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: ShizukuHelper.init failed", t)
+        }
+        try {
+            PerformanceMonitor.startMonitoring(appCtx) {
+                try {
+                    PerGameSettingsRepository.getActiveSnapshot(appCtx)?.activeGamePackage
+                } catch (t: Throwable) {
+                    Log.e("Zimba", "PerformanceMonitor targetPackageProvider failed", t)
+                    null
                 }
-                var stage by remember { mutableStateOf(AppStage.SPLASH) }
+            }
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: PerformanceMonitor.startMonitoring failed", t)
+        }
 
-                AnimatedContent(
-                    targetState = stage,
-                    label = "ZimbaStageTransition"
-                ) { currentStage ->
-                    when (currentStage) {
-                        AppStage.SPLASH -> {
-                            ZimbaSplashScreen(
-                                onSplashFinished = {
-                                    stage = if (onboardingDone) AppStage.MAIN else AppStage.ONBOARDING
-                                }
-                            )
+        try {
+            setContent {
+                val errorReporter: (String, Throwable) -> Unit = remember {
+                    { location, throwable ->
+                        Log.e("Zimba", "UI error at $location", throwable)
+                    }
+                }
+                CompositionLocalProvider(LocalZimbaErrorReporter provides errorReporter) {
+                    ZimbaTheme {
+                        val privilegeState by ShizukuHelper.state.collectAsState()
+                        val onboardingDone = remember {
+                            runCatching {
+                                PerGameSettingsRepository.isOnboardingCompleted(appCtx)
+                            }.onFailure { t ->
+                                errorReporter("MainActivity.isOnboardingCompleted", t)
+                            }.getOrDefault(false)
                         }
-                        AppStage.ONBOARDING -> {
-                            if (onboardingDone) {
-                                BackHandler { stage = AppStage.MAIN }
+                        var stage by remember { mutableStateOf(AppStage.SPLASH) }
+
+                        LaunchedEffect(stage) {
+                            Log.d("Zimba", "MainActivity stage -> $stage (onboardingDone=$onboardingDone)")
+                        }
+
+                        AnimatedContent(
+                            targetState = stage,
+                            label = "ZimbaStageTransition"
+                        ) { currentStage ->
+                            when (currentStage) {
+                                AppStage.SPLASH -> {
+                                    ZimbaSplashScreen(
+                                        onSplashFinished = {
+                                            stage = if (onboardingDone) AppStage.MAIN else AppStage.ONBOARDING
+                                        }
+                                    )
+                                }
+                                AppStage.ONBOARDING -> {
+                                    if (onboardingDone) {
+                                        BackHandler { stage = AppStage.MAIN }
+                                    }
+                                    OnboardingScreen(
+                                        privilegeState = privilegeState,
+                                        onContinue = {
+                                            runCatching {
+                                                PerGameSettingsRepository.setOnboardingCompleted(appCtx, true)
+                                            }.onFailure { t ->
+                                                errorReporter("Onboarding.setCompleted", t)
+                                            }
+                                            stage = AppStage.MAIN
+                                        },
+                                        modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                                    )
+                                }
+                                AppStage.MAIN -> {
+                                    ZimbaMainShell(
+                                        onOpenActivationGuide = {
+                                            stage = AppStage.ONBOARDING
+                                        }
+                                    )
+                                }
                             }
-                            OnboardingScreen(
-                                privilegeState = privilegeState,
-                                onContinue = {
-                                    PerGameSettingsRepository.setOnboardingCompleted(this@MainActivity, true)
-                                    stage = AppStage.MAIN
-                                },
-                                modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                            )
-                        }
-                        AppStage.MAIN -> {
-                            ZimbaMainShell(
-                                onOpenActivationGuide = {
-                                    stage = AppStage.ONBOARDING
-                                }
-                            )
                         }
                     }
                 }
             }
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onCreate: setContent failed", t)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        ShizukuHelper.refreshState(this)
+        try {
+            ShizukuHelper.refreshState(applicationContext)
+        } catch (t: Throwable) {
+            Log.e("Zimba", "MainActivity.onResume: ShizukuHelper.refreshState failed", t)
+        }
     }
 
     override fun onDestroy() {
