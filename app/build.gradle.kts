@@ -128,8 +128,11 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
-  // TFLite — for Detector.kt screen-capture target detection
-  implementation("org.tensorflow:tensorflow-lite:2.14.0")
+  // TFLite — for Detector.kt screen-capture target detection.
+  // Exclude tensorflow-lite-api to avoid duplicate `org.tensorflow.lite` namespace error.
+  implementation("org.tensorflow:tensorflow-lite:2.14.0") {
+    exclude(group = "org.tensorflow", module = "tensorflow-lite-api")
+  }
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)
