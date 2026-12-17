@@ -55,6 +55,21 @@ class ZimbaTouchService : AccessibilityService() {
 
         fun getInstance(): ZimbaTouchService? = instance
         fun isRunning(): Boolean = instance != null && _isConnected.value
+
+        /**
+         * Static entry point used by AimInjector to dispatch a swipe correction
+         * without needing a direct service reference.
+         */
+        fun injectSwipe(
+            x1: Float,
+            y1: Float,
+            x2: Float,
+            y2: Float,
+            duration: Long = 50L
+        ): Boolean {
+            val svc = instance ?: return false
+            return svc.dispatchSwipeSync(x1, y1, x2, y2, duration)
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -129,6 +144,40 @@ class ZimbaTouchService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(15L, 5000L))
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         dispatchGestureInternal(gesture, onComplete)
+    }
+
+    /**
+     * Synchronous swipe dispatch — returns immediately whether the gesture was accepted.
+     * Used by AimInjector via the static `injectSwipe` entry point.
+     */
+    internal fun dispatchSwipeSync(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        durationMs: Long
+    ): Boolean {
+        val metrics = resources.displayMetrics
+        val maxW = metrics.widthPixels.toFloat() - 1f
+        val maxH = metrics.heightPixels.toFloat() - 1f
+        val sx = startX.coerceIn(1f, maxW)
+        val sy = startY.coerceIn(1f, maxH)
+        val ex = endX.coerceIn(1f, maxW)
+        val ey = endY.coerceIn(1f, maxH)
+
+        val path = Path().apply {
+            moveTo(sx, sy)
+            lineTo(ex, ey)
+        }
+        val stroke = GestureDescription.StrokeDescription(
+            path, 0L, durationMs.coerceIn(15L, 5000L)
+        )
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return try {
+            dispatchGesture(gesture, null, mainHandler)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -215,7 +264,6 @@ class ZimbaTouchService : AccessibilityService() {
         if (totalDy < -50f && safeDuration < 300L && overshootScore > 0f) {
             val overshoot = overshootScore * damping * 100f * strengthFactor.coerceAtLeast(0.2f)
             val correctionY = overshoot.coerceIn(8f, minOf(200f, maxDist))
-            // Upward overshoot correction applies a brief 50ms stabilizing pull
             dispatchSwipe(
                 startX = centerX,
                 startY = centerY,
