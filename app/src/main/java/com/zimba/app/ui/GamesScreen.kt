@@ -149,8 +149,13 @@ fun GamesScreen(
             onBack = { showGameSpaceConsole = false },
             onLaunchGame = { game ->
                 scope.launch {
-                    val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
-                    statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                    runCatching {
+                        val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
+                        statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                    }.onFailure { t ->
+                        Log.e("Zimba", "GamesScreen: GameSpaceConsole launch failed", t)
+                        statusBanner = t.message ?: "Launch error"
+                    }
                 }
             }
         )
@@ -537,8 +542,13 @@ fun GamesScreen(
                 PerGameSettingsRepository.saveGameSettings(context, updated)
                 selectedGameForSheet = null
                 scope.launch {
-                    val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
-                    statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                    runCatching {
+                        val res = GameListManager.activateBoostAndLaunch(context, game.packageName)
+                        statusBanner = res.getOrElse { it.message ?: "Launch error" }
+                    }.onFailure { t ->
+                        Log.e("Zimba", "GamesScreen: PerGameSettingsSheet play failed", t)
+                        statusBanner = t.message ?: "Launch error"
+                    }
                 }
             }
         )

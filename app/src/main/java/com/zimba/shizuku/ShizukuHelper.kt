@@ -222,14 +222,20 @@ object ShizukuHelper {
      * Executes a privileged shell command through Shizuku IShizukuService,
      * or `su -c` if Root fallback is enabled and available.
      */
-    suspend fun exec(command: String, timeoutMs: Long = 5000L): ShellResult =
+    suspend fun exec(
+        command: String,
+        timeoutMs: Long = 5000L,
+        trackHistory: Boolean = true
+    ): ShellResult =
         withContext(Dispatchers.IO) {
             val current = _state.value
             if (current.isBinderAlive && current.hasPermission) {
                 val result = withTimeoutOrNull(timeoutMs) {
                     execViaShizuku(command)
                 } ?: ShellResult(-1, "", "Command timed out after ${timeoutMs}ms")
-                recordCommand(command, result)
+                if (trackHistory) {
+                    recordCommand(command, result)
+                }
                 return@withContext result
             }
 
@@ -237,7 +243,9 @@ object ShizukuHelper {
                 val result = withTimeoutOrNull(timeoutMs) {
                     execViaSu(command)
                 } ?: ShellResult(-1, "", "Root command timed out")
-                recordCommand(command, result)
+                if (trackHistory) {
+                    recordCommand(command, result)
+                }
                 return@withContext result
             }
 
@@ -246,7 +254,9 @@ object ShizukuHelper {
                 stdout = "",
                 stderr = "Privileged shell unavailable. Start Shizuku via Wireless Debugging."
             )
-            recordCommand(command, result)
+            if (trackHistory) {
+                recordCommand(command, result)
+            }
             result
         }
 
@@ -258,14 +268,17 @@ object ShizukuHelper {
             val process = service.newProcess(arrayOf("sh", "-c", command), null, null)
                 ?: return ShellResult(-1, "", "Failed to spawn Shizuku process")
 
-            val stdout = readStream(process.inputStream)
-            val stderr = readStream(process.errorStream)
-            val exitCode = process.waitFor()
             try {
-                process.destroy()
-            } catch (_: Throwable) {
+                val stdout = readStream(process.inputStream)
+                val stderr = readStream(process.errorStream)
+                val exitCode = process.waitFor()
+                ShellResult(exitCode, stdout.trim(), stderr.trim())
+            } finally {
+                try {
+                    process.destroy()
+                } catch (_: Throwable) {
+                }
             }
-            ShellResult(exitCode, stdout.trim(), stderr.trim())
         } catch (t: Throwable) {
             ShellResult(-1, "", t.message ?: "Shizuku execution failed")
         }

@@ -102,8 +102,9 @@ object PerformanceMonitor {
             while (isActive) {
                 try {
                     val targetPkg = targetPackageProvider().orEmpty()
-                    val activePkg = readForegroundPackage(appContext)
-                    val pkgForFps = targetPkg.ifBlank { activePkg }
+                    val isExternalTarget = targetPkg.isNotBlank() && targetPkg != appContext.packageName
+                    val activePkg = readForegroundPackage(appContext, allowShizuku = isExternalTarget)
+                    val pkgForFps = if (isExternalTarget) targetPkg else ""
 
                     val (fps, fpsSource) = readFps(pkgForFps)
                     val (tempC, tempSource) = readTemperature(appContext)
@@ -165,7 +166,8 @@ object PerformanceMonitor {
             // Try SurfaceFlinger latency first
             val sfResult = ShizukuHelper.exec(
                 "dumpsys SurfaceFlinger --latency \"$packageName\" 2>/dev/null | tail -n 30",
-                timeoutMs = 1500L
+                timeoutMs = 1500L,
+                trackHistory = false
             )
             if (sfResult.isSuccess && sfResult.stdout.isNotBlank()) {
                 parseSurfaceFlingerLatency(sfResult.stdout)?.let { fps ->
@@ -176,7 +178,8 @@ object PerformanceMonitor {
             // Try dumpsys gfxinfo framestats
             val gfxResult = ShizukuHelper.exec(
                 "dumpsys gfxinfo \"$packageName\" framestats 2>/dev/null | head -n 60",
-                timeoutMs = 1500L
+                timeoutMs = 1500L,
+                trackHistory = false
             )
             if (gfxResult.isSuccess && gfxResult.stdout.isNotBlank()) {
                 parseGfxInfoFramestats(gfxResult.stdout)?.let { fps ->
@@ -225,37 +228,13 @@ object PerformanceMonitor {
     }
 
     private suspend fun readTemperature(context: Context): Pair<Float, String> {
-        // 1. Try reading thermal_zone sysfs directly or via Shizuku
+        // 1. Try reading thermal_zone sysfs directly
         val thermalTemp = readSysThermalZones()
         if (thermalTemp != null) {
             return thermalTemp to "ThermalZone"
         }
 
-        if (ShizukuHelper.isActive()) {
-            val sysResult = ShizukuHelper.exec(
-                "cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null",
-                timeoutMs = 1000L
-            )
-            if (sysResult.isSuccess) {
-                normalizeTemp(sysResult.stdout.trim().toFloatOrNull())?.let {
-                    return it to "Shizuku Thermal"
-                }
-            }
-
-            val batteryDump = ShizukuHelper.exec(
-                "dumpsys battery | grep temperature",
-                timeoutMs = 1000L
-            )
-            if (batteryDump.isSuccess) {
-                val match = Regex("temperature:\\s*(\\d+)").find(batteryDump.stdout)
-                val tenths = match?.groupValues?.getOrNull(1)?.toFloatOrNull()
-                if (tenths != null && tenths > 0f) {
-                    return (tenths / 10f) to "dumpsys battery"
-                }
-            }
-        }
-
-        // 2. Standard Android BatteryManager Intent sticky broadcast fallback
+        // 2. Standard Android BatteryManager Intent sticky broadcast (zero-subprocess, instant)
         try {
             val batteryIntent = context.registerReceiver(
                 null,
@@ -267,6 +246,33 @@ object PerformanceMonitor {
             }
         } catch (t: Throwable) {
             Log.e(TAG, "PerformanceMonitor.readTemperature BatteryManager failed", t)
+        }
+
+        // 3. Fallback to Shizuku thermal / dumpsys battery if BatteryManager is unavailable
+        if (ShizukuHelper.isActive()) {
+            val sysResult = ShizukuHelper.exec(
+                "cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null",
+                timeoutMs = 1000L,
+                trackHistory = false
+            )
+            if (sysResult.isSuccess) {
+                normalizeTemp(sysResult.stdout.trim().toFloatOrNull())?.let {
+                    return it to "Shizuku Thermal"
+                }
+            }
+
+            val batteryDump = ShizukuHelper.exec(
+                "dumpsys battery | grep temperature",
+                timeoutMs = 1000L,
+                trackHistory = false
+            )
+            if (batteryDump.isSuccess) {
+                val match = Regex("temperature:\\s*(\\d+)").find(batteryDump.stdout)
+                val tenths = match?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                if (tenths != null && tenths > 0f) {
+                    return (tenths / 10f) to "dumpsys battery"
+                }
+            }
         }
 
         return 34.5f to "Estimated"
@@ -334,7 +340,10 @@ object PerformanceMonitor {
         }
     }
 
-    suspend fun readForegroundPackage(context: Context): String {
+    suspend fun readForegroundPackage(
+        context: Context,
+        allowShizuku: Boolean = true
+    ): String {
         // 1. Try UsageStatsManager if PACKAGE_USAGE_STATS is granted
         try {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
@@ -359,11 +368,12 @@ object PerformanceMonitor {
         } catch (_: Throwable) {
         }
 
-        // 2. Shizuku dumpsys window fallback
-        if (ShizukuHelper.isActive()) {
+        // 2. Shizuku dumpsys window fallback (only when watching an external game session)
+        if (allowShizuku && ShizukuHelper.isActive()) {
             val res = ShizukuHelper.exec(
                 "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -n 2",
-                timeoutMs = 1000L
+                timeoutMs = 1000L,
+                trackHistory = false
             )
             if (res.isSuccess) {
                 val match = Regex("([a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)+)/").find(res.stdout)
