@@ -7,6 +7,7 @@ import com.zimba.data.MacroRepository
 import com.zimba.data.TouchSettingsManager
 import com.zimba.gamespace.PerGameSettingsRepository
 import com.zimba.shizuku.ShizukuHelper
+import java.io.File
 
 class ZimbaApplication : Application() {
 
@@ -16,6 +17,24 @@ class ZimbaApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // === CRASH HANDLER — tulis crash_last.txt untuk diagnosis ===
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val f = File(filesDir, "crash_last.txt")
+                f.writeText(buildString {
+                    appendLine("Time: ${System.currentTimeMillis()}")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine("Exception: ${throwable.javaClass.name}")
+                    appendLine("Message: ${throwable.message}")
+                    appendLine("Stack:")
+                    appendLine(throwable.stackTraceToString())
+                })
+            } catch (_: Throwable) {}
+            prevHandler?.uncaughtException(thread, throwable)
+        }
+
         PerGameSettingsRepository.init(this)
         LocaleManager.init(this)
         TouchSettingsManager.init(this)
