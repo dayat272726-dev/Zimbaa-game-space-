@@ -68,6 +68,11 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+
+  // Prevent AAPT from compressing .tflite models (TFLite requires uncompressed mmap)
+  androidResources {
+    noCompress += "tflite"
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -123,6 +128,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
+  // TFLite — for Detector.kt screen-capture target detection
+  implementation("org.tensorflow:tensorflow-lite:2.14.0")
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)
