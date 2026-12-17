@@ -1,0 +1,6 @@
+{
+  "name": "Zimba",
+  "description": "Game Space and performance optimization toolkit with Shizuku privilege integration, live HUD overlay, and Touch Lab diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

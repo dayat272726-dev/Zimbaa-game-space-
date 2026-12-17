@@ -1,0 +1,47 @@
+package com.zimba.app
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import com.zimba.data.MacroRepository
+import com.zimba.data.TouchSettingsManager
+import com.zimba.gamespace.PerGameSettingsRepository
+import com.zimba.shizuku.ShizukuHelper
+
+class ZimbaApplication : Application() {
+
+    @Volatile
+    var isAppInForeground: Boolean = false
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        PerGameSettingsRepository.init(this)
+        TouchSettingsManager.init(this)
+        MacroRepository.initAndSeedIfEmpty(this)
+        ShizukuHelper.init(this)
+
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var startedCount = 0
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {
+                startedCount++
+                isAppInForeground = startedCount > 0
+            }
+
+            override fun onActivityResumed(activity: Activity) {
+                ShizukuHelper.refreshState(this@ZimbaApplication)
+            }
+
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {
+                startedCount = (startedCount - 1).coerceAtLeast(0)
+                isAppInForeground = startedCount > 0
+            }
+
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+}

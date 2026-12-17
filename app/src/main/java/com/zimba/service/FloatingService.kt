@@ -1,0 +1,650 @@
+package com.zimba.service
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.media.AudioManager
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.app.NotificationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.R
+import com.zimba.app.MainActivity
+import com.zimba.data.Macro
+import com.zimba.data.MacroEvent
+import com.zimba.data.MacroEventType
+import com.zimba.data.MacroRepository
+import com.zimba.data.TouchSettingsManager
+import com.zimba.gamespace.GameListManager
+import com.zimba.gamespace.PerGameSettingsRepository
+import com.zimba.monitor.PerformanceMonitor
+import com.zimba.shizuku.ShizukuHelper
+import com.zimba.tools.CrosshairOverlay
+import com.zimba.tools.MacroTriggerOverlay
+import com.zimba.tools.ScreenshotHelper
+import com.zimba.tools.TimerOverlay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Foreground service hosting the draggable green-themed Zimba in-game HUD overlay,
+ * Macro triggers, TouchInputFilter (Sensitivity & Auto Drag), crosshair, timer, and auto-restore.
+ */
+class FloatingService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.zimba.service.START"
+        const val ACTION_STOP_RESTORE = "com.zimba.service.STOP_RESTORE"
+        const val EXTRA_GAME_PACKAGE = "extra_game_package"
+
+        private const val CHANNEL_ID = "zimba_performance_channel"
+        private const val NOTIFICATION_ID = 1001
+
+        private val _isRunning = MutableStateFlow(false)
+        val isRunningFlow = _isRunning
+
+        fun start(context: Context, gamePackage: String) {
+            val intent = Intent(context, FloatingService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_GAME_PACKAGE, gamePackage)
+            }
+            context.startForegroundService(intent)
+        }
+
+        fun stopAndRestore(context: Context) {
+            val intent = Intent(context, FloatingService::class.java).apply {
+                action = ACTION_STOP_RESTORE
+            }
+            context.startService(intent)
+        }
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var windowManager: WindowManager
+    private lateinit var crosshairOverlay: CrosshairOverlay
+    private lateinit var timerOverlay: TimerOverlay
+    private lateinit var touchInputFilter: TouchInputFilter
+    private lateinit var macroTriggerOverlay: MacroTriggerOverlay
+
+    private var overlayView: ComposeView? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
+
+    private var targetGamePackage: String = ""
+    private var gameWatcherJob: Job? = null
+    private var overlaySyncJob: Job? = null
+    private var isRestoringOrStopping = false
+
+    private val isExpandedState = mutableStateOf(false)
+    private val hudSectionState = mutableStateOf(HudSection.MAIN)
+    private val isDndEnabledState = mutableStateOf(false)
+    private val isCrosshairEnabledState = mutableStateOf(false)
+    private val dragAreaEditingState = mutableStateOf(false)
+    private val macroPlacementState = mutableStateOf(false)
+    private val brightnessState = mutableFloatStateOf(0.6f)
+    private val volumeState = mutableFloatStateOf(0.7f)
+    private val statusFeedbackState = mutableStateOf("")
+
+    override fun onCreate() {
+        super.onCreate()
+        PerGameSettingsRepository.init(this)
+        TouchSettingsManager.init(this)
+        MacroRepository.initAndSeedIfEmpty(this)
+
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        crosshairOverlay = CrosshairOverlay(this)
+        timerOverlay = TimerOverlay(this)
+        touchInputFilter = TouchInputFilter(this)
+        macroTriggerOverlay = MacroTriggerOverlay(this, serviceScope)
+
+        initAudioAndBrightnessLevels()
+        createNotificationChannel()
+    }
+
+    private fun initAudioAndBrightnessLevels() {
+        try {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            volumeState.floatValue = (cur.toFloat() / max).coerceIn(0f, 1f)
+        } catch (_: Throwable) {
+        }
+        try {
+            val b = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 150)
+            brightnessState.floatValue = (b / 255f).coerceIn(0.05f, 1f)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_RESTORE -> {
+                serviceScope.launch {
+                    cleanupAndRestore(showNotification = true)
+                }
+                return START_NOT_STICKY
+            }
+            else -> {
+                val pkg = intent?.getStringExtra(EXTRA_GAME_PACKAGE)
+                    ?: PerGameSettingsRepository.getActiveSnapshot(this)?.activeGamePackage
+                    ?: ""
+                targetGamePackage = pkg
+
+                val initialSettings = if (pkg.isNotBlank()) {
+                    PerGameSettingsRepository.getGameSettings(this, pkg)
+                } else {
+                    null
+                }
+                isDndEnabledState.value = initialSettings?.dndOnLaunch ?: false
+
+                startForegroundCompat(buildNotification(pkg))
+                _isRunning.value = true
+
+                PerformanceMonitor.startMonitoring(this) { targetGamePackage }
+                showFloatingOverlay()
+                startOverlaySyncLoop()
+                startGameExitWatcher()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        super.onDestroy()
+        _isRunning.value = false
+        gameWatcherJob?.cancel()
+        overlaySyncJob?.cancel()
+        removeFloatingOverlay()
+        crosshairOverlay.hide()
+        timerOverlay.hide()
+        touchInputFilter.detach()
+        macroTriggerOverlay.hideAll()
+        serviceScope.cancel()
+    }
+
+    private fun startOverlaySyncLoop() {
+        overlaySyncJob?.cancel()
+        overlaySyncJob = serviceScope.launch {
+            combine(
+                TouchSettingsManager.settingsFlow,
+                MacroRepository.getAll(this@FloatingService),
+                ZimbaTouchService.isConnected
+            ) { settings, macros, _ ->
+                settings to macros
+            }.collect { (settings, macros) ->
+                touchInputFilter.syncWithSettings(settings, dragAreaEditingState.value)
+                macroTriggerOverlay.syncMacros(
+                    macros = macros,
+                    overlayVisible = settings.macroOverlayVisible,
+                    placementMode = macroPlacementState.value,
+                    onExitPlacementMode = {
+                        macroPlacementState.value = false
+                        isExpandedState.value = true
+                    }
+                )
+            }
+        }
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.perf_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.perf_channel_desc)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(gamePackage: String): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, FloatingService::class.java).apply { action = ACTION_STOP_RESTORE },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val subtitle = if (gamePackage.isNotBlank()) {
+            "Boosting $gamePackage"
+        } else {
+            "Green Mode monitoring active"
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setContentTitle("Zimba Performance")
+            .setContentText(subtitle)
+            .setOngoing(true)
+            .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Restore & Exit", stopIntent)
+            .build()
+    }
+
+    private fun startGameExitWatcher() {
+        gameWatcherJob?.cancel()
+        if (targetGamePackage.isBlank()) return
+
+        gameWatcherJob = serviceScope.launch {
+            delay(6500L)
+            var awayCount = 0
+            while (isActive && !isRestoringOrStopping) {
+                val activePkg = PerformanceMonitor.metrics.value.activePackage
+                if (activePkg.isNotBlank()) {
+                    val isStillInGame = activePkg == targetGamePackage
+                    val isTransientSystem = activePkg == packageName ||
+                        activePkg.contains("permissioncontroller") ||
+                        activePkg == "com.android.systemui" ||
+                        activePkg == "moe.shizuku.privileged.api"
+
+                    if (isStillInGame) {
+                        awayCount = 0
+                    } else if (!isTransientSystem) {
+                        awayCount++
+                        if (awayCount >= 3) {
+                            cleanupAndRestore(showNotification = true)
+                            break
+                        }
+                    }
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private suspend fun cleanupAndRestore(showNotification: Boolean) {
+        if (isRestoringOrStopping) return
+        isRestoringOrStopping = true
+        crosshairOverlay.hide()
+        timerOverlay.hide()
+        touchInputFilter.detach()
+        macroTriggerOverlay.hideAll()
+        removeFloatingOverlay()
+        GameListManager.restoreOriginalSettings(this@FloatingService, showNotification = showNotification)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showFloatingOverlay() {
+        if (overlayView != null) return
+
+        val density = resources.displayMetrics.density
+        val lifecycleOwner = OverlayLifecycleOwner().apply {
+            performRestore(null)
+            handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            handleLifecycleEvent(Lifecycle.Event.ON_START)
+            handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        overlayLifecycleOwner = lifecycleOwner
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (12 * density).toInt()
+            y = (160 * density).toInt()
+        }
+        overlayParams = params
+
+        val composeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(lifecycleOwner)
+            setViewTreeViewModelStoreOwner(lifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(lifecycleOwner)
+            setContent {
+                val metrics by PerformanceMonitor.metrics.collectAsState()
+                val timerState by timerOverlay.state.collectAsState()
+                val touchSettings by TouchSettingsManager.settingsFlow.collectAsState()
+                val macros by MacroRepository.getAll(this@FloatingService).collectAsState(initial = emptyList())
+                val accConnected by ZimbaTouchService.isConnected.collectAsState()
+
+                FloatingHudOverlayUi(
+                    expanded = isExpandedState.value,
+                    section = hudSectionState.value,
+                    targetGamePackage = targetGamePackage,
+                    metrics = metrics,
+                    timerState = timerState,
+                    touchSettings = touchSettings,
+                    macros = macros,
+                    accessibilityConnected = accConnected,
+                    dndEnabled = isDndEnabledState.value,
+                    crosshairEnabled = isCrosshairEnabledState.value,
+                    dragAreaEditing = dragAreaEditingState.value,
+                    brightnessFraction = brightnessState.floatValue,
+                    volumeFraction = volumeState.floatValue,
+                    statusFeedback = statusFeedbackState.value,
+                    onSectionChange = { hudSectionState.value = it },
+                    onToggleExpand = { expand ->
+                        isExpandedState.value = expand
+                        if (!expand) {
+                            hudSectionState.value = HudSection.MAIN
+                        }
+                    },
+                    onToggleAutoDrag = {
+                        val next = !touchSettings.autodragEnabled
+                        TouchSettingsManager.updateAsync(this@FloatingService) {
+                            it.copy(autodragEnabled = next)
+                        }
+                        statusFeedbackState.value = if (next) {
+                            if (accConnected) "Auto Drag ON" else "Auto Drag ON (Enable Accessibility)"
+                        } else {
+                            "Auto Drag OFF"
+                        }
+                    },
+                    onToggleCrosshair = {
+                        val next = !isCrosshairEnabledState.value
+                        isCrosshairEnabledState.value = next
+                        if (next) crosshairOverlay.show() else crosshairOverlay.hide()
+                    },
+                    onToggleDnd = {
+                        val next = !isDndEnabledState.value
+                        isDndEnabledState.value = next
+                        serviceScope.launch {
+                            val ok = GameListManager.setDndEnabled(next)
+                            statusFeedbackState.value = if (ok) {
+                                if (next) "DND ON (zen_mode=1)" else "DND OFF"
+                            } else {
+                                "DND requires Shizuku privilege"
+                            }
+                        }
+                    },
+                    onToggleMonitorMini = {
+                        TouchSettingsManager.updateAsync(this@FloatingService) {
+                            it.copy(monitorMiniVisible = !it.monitorMiniVisible)
+                        }
+                    },
+                    onKillBackground = {
+                        serviceScope.launch {
+                            val count = GameListManager.killBackgroundApps(
+                                this@FloatingService,
+                                targetGamePackage
+                            )
+                            statusFeedbackState.value = if (count > 0) {
+                                "Force-stopped $count apps"
+                            } else {
+                                "No apps stopped (check Shizuku)"
+                            }
+                        }
+                    },
+                    onTimerStartPause = {
+                        if (timerState.isRunning) timerOverlay.pause() else timerOverlay.startOrResume()
+                    },
+                    onTimerReset = { timerOverlay.reset() },
+                    onTakeScreenshot = {
+                        serviceScope.launch {
+                            val res = ScreenshotHelper.captureScreenshot(this@FloatingService)
+                            statusFeedbackState.value = res.message
+                        }
+                    },
+                    onBrightnessChange = { fraction ->
+                        brightnessState.floatValue = fraction
+                        val level = (fraction * 255f).roundToInt().coerceIn(10, 255)
+                        serviceScope.launch {
+                            if (ShizukuHelper.isActive()) {
+                                ShizukuHelper.exec("settings put system screen_brightness $level")
+                            }
+                        }
+                    },
+                    onVolumeChange = { fraction ->
+                        volumeState.floatValue = fraction
+                        try {
+                            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                            audio.setStreamVolume(
+                                AudioManager.STREAM_MUSIC,
+                                (fraction * max).roundToInt().coerceIn(0, max),
+                                0
+                            )
+                        } catch (_: Throwable) {
+                        }
+                    },
+                    onSaveSensitivity = { updated ->
+                        TouchSettingsManager.updateAsync(this@FloatingService) { updated }
+                        dragAreaEditingState.value = false
+                        touchInputFilter.syncWithSettings(updated, editorMode = false)
+                        statusFeedbackState.value = "TERSIMPAN (X:${String.format(Locale.US, "%.2f", updated.axisXScale)} Y:${String.format(Locale.US, "%.2f", updated.axisYScale)})"
+                    },
+                    onToggleDragAreaEditor = { editing ->
+                        dragAreaEditingState.value = editing
+                        touchInputFilter.syncWithSettings(touchSettings, editorMode = editing)
+                        if (editing) {
+                            isExpandedState.value = false
+                        }
+                    },
+                    onUpdateMacro = { updatedMacro ->
+                        serviceScope.launch(Dispatchers.IO) {
+                            MacroRepository.updateMacro(this@FloatingService, updatedMacro)
+                        }
+                    },
+                    onCreateQuickMacro = {
+                        serviceScope.launch(Dispatchers.IO) {
+                            val nextIndex = macros.size + 1
+                            val newMacro = Macro(
+                                name = "Custom Macro $nextIndex",
+                                triggerKey = "T$nextIndex",
+                                triggerX = 0.72f,
+                                triggerY = 0.45f
+                            )
+                            MacroRepository.saveMacroWithEvents(
+                                this@FloatingService,
+                                newMacro,
+                                listOf(
+                                    MacroEvent(
+                                        macroId = 0L,
+                                        order = 0,
+                                        type = MacroEventType.TAP,
+                                        x1 = 0.85f,
+                                        y1 = 0.80f,
+                                        durationMs = 35L
+                                    )
+                                )
+                            )
+                        }
+                    },
+                    onEnterMacroPlacement = {
+                        val nextVisible = !touchSettings.macroOverlayVisible || !macroPlacementState.value
+                        TouchSettingsManager.updateAsync(this@FloatingService) {
+                            it.copy(macroOverlayVisible = true)
+                        }
+                        macroPlacementState.value = nextVisible
+                        if (nextVisible) {
+                            isExpandedState.value = false
+                        }
+                    },
+                    onOpenAccessibilitySettings = {
+                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(intent)
+                    },
+                    onStopAndRestore = {
+                        serviceScope.launch {
+                            cleanupAndRestore(showNotification = true)
+                        }
+                    }
+                )
+            }
+        }
+
+        // Smooth edge-snap dragging when collapsed
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var moved = false
+
+        composeView.setOnTouchListener { view, event ->
+            if (isExpandedState.value) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    moved = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) {
+                        moved = true
+                        params.x = initialX + dx
+                        params.y = (initialY + dy).coerceAtLeast(0)
+                        try {
+                            windowManager.updateViewLayout(view, params)
+                        } catch (_: Throwable) {
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        snapToNearestEdge(view, params)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                else -> false
+            }
+        }
+
+        try {
+            windowManager.addView(composeView, params)
+            overlayView = composeView
+        } catch (_: Throwable) {
+            overlayView = null
+        }
+    }
+
+    private fun snapToNearestEdge(view: View, params: WindowManager.LayoutParams) {
+        val screenWidth = resources.displayMetrics.widthPixels
+        val margin = (10 * resources.displayMetrics.density).toInt()
+        val viewWidth = view.width.coerceAtLeast((54 * resources.displayMetrics.density).toInt())
+        val targetX = if (params.x + viewWidth / 2 < screenWidth / 2) {
+            margin
+        } else {
+            (screenWidth - viewWidth - margin).coerceAtLeast(margin)
+        }
+        ValueAnimator.ofInt(params.x, targetX).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                params.x = anim.animatedValue as Int
+                try {
+                    windowManager.updateViewLayout(view, params)
+                } catch (_: Throwable) {
+                }
+            }
+            start()
+        }
+    }
+
+    private fun removeFloatingOverlay() {
+        overlayView?.let { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (_: Throwable) {
+            }
+        }
+        overlayView = null
+        overlayLifecycleOwner?.let { owner ->
+            owner.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            owner.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            owner.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+            owner.viewModelStore.clear()
+        }
+        overlayLifecycleOwner = null
+    }
+}
+
+private class OverlayLifecycleOwner :
+    LifecycleOwner,
+    SavedStateRegistryOwner,
+    ViewModelStoreOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateController.savedStateRegistry
+
+    fun performRestore(bundle: android.os.Bundle?) {
+        savedStateController.performRestore(bundle)
+    }
+
+    fun handleLifecycleEvent(event: Lifecycle.Event) {
+        lifecycleRegistry.handleLifecycleEvent(event)
+    }
+}
