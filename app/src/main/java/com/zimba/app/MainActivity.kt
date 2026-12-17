@@ -276,7 +276,7 @@ private fun ZimbaSplashScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "GREEN PERFORMANCE ENGINE",
-                fontFamily = JetBrainsMonoFamily,
+                fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp,
                 color = ZimbaLightGreen,
                 modifier = Modifier.alpha(glowAlpha.value)
