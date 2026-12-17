@@ -5,10 +5,11 @@
     <!-- Overlay & Floating HUD -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Foreground Performance Monitor & Floating Service -->
+    <!-- Foreground Services -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Active Game Detection & Network Ping -->
@@ -30,6 +31,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.dts.freefiremax" />
+        <package android:name="com.dts.freefireth" />
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
@@ -73,6 +75,14 @@
                 android:value="In-game performance HUD overlay and session monitoring" />
         </service>
 
+        <!-- CaptureService: wadah MediaProjection untuk Detector -->
+        <service
+            android:name="com.zimba.service.CaptureService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Accessibility Service (opsional untuk aim, wajib untuk macro) -->
         <service
             android:name="com.zimba.service.ZimbaTouchService"
             android:exported="true"
