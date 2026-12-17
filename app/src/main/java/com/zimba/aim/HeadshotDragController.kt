@@ -16,7 +16,7 @@ class HeadshotDragController(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var lastDragTime = 0L
-    private val minDragInterval = 250L
+    private val minDragInterval = 100L
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     fun onDetection(target: AimEngine.Target?) {
@@ -25,20 +25,33 @@ class HeadshotDragController(
         val now = System.currentTimeMillis()
         if (now - lastDragTime < minDragInterval) return
 
-        val correction = AimEngine.computeDrag(
-            target, screenWidth / 2f, screenHeight / 2f
+        // Snap-to-Head 95%:
+        // - user sedang drag (isUserTouching = true)
+        // - target detected
+        // - progress user >= 95% dari start drag ke kepala target
+        // → snap sisa 5% terakhir ke kepala, jaminan headshot
+        val snap = AimEngine.computeSnap(
+            target = target,
+            dragStartX = touchObserver.dragStartX,
+            dragStartY = touchObserver.dragStartY,
+            currentX = touchObserver.lastTouchX,
+            currentY = touchObserver.lastTouchY
         ) ?: return
 
-        handler.postDelayed({
-            if (!touchObserver.isUserTouching) return@postDelayed
-            scope.launch {
-                injector.injectSwipe(
-                    correction.fromX, correction.fromY,
-                    correction.toX, correction.toY,
-                    correction.durationMs)
-                lastDragTime = System.currentTimeMillis()
-            }
-        }, correction.delayBeforeMs)
+        // Inject snap langsung (tanpa delay — snap harus terjadi saat user masih drag)
+        val currentX = touchObserver.lastTouchX
+        val currentY = touchObserver.lastTouchY
+
+        scope.launch {
+            injector.injectSwipe(
+                x1 = currentX,
+                y1 = currentY,
+                x2 = currentX + snap.first,   // remainingDx
+                y2 = currentY + snap.second,  // remainingDy
+                durationMs = 30L              // cepat untuk snap
+            )
+            lastDragTime = System.currentTimeMillis()
+        }
     }
 
     fun release() {
