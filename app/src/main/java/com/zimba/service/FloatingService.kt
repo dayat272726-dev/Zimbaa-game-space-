@@ -48,6 +48,12 @@ import com.zimba.data.TouchSettingsManager
 import com.zimba.gamespace.GameListManager
 import com.zimba.gamespace.PerGameSettingsRepository
 import com.zimba.monitor.PerformanceMonitor
+import com.zimba.aim.AimEngine
+import com.zimba.aim.AimInjector
+import com.zimba.aim.Detector
+import com.zimba.aim.HeadshotDragController
+import com.zimba.aim.TouchObserver
+import com.zimba.gamespace.DisplayStateManager
 import com.zimba.shizuku.ShizukuHelper
 import com.zimba.tools.CrosshairOverlay
 import com.zimba.tools.MacroTriggerOverlay
@@ -116,6 +122,11 @@ class FloatingService : Service() {
     private var hasSavedBubblePos: Boolean = false
 
     private var targetGamePackage: String = ""
+    private var touchObserver: TouchObserver? = null
+private var aimController: HeadshotDragController? = null
+private var detector: Detector? = null
+private var aimInjector: AimInjector? = null
+private var watchdogJob: Job? = null
     private var gameWatcherJob: Job? = null
     private var overlaySyncJob: Job? = null
     private var isRestoringOrStopping = false
