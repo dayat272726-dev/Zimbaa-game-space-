@@ -26,7 +26,12 @@ class Detector(
         private const val TAG = "ZimbaDetector"
         private const val INPUT_SIZE = 300
         private const val MIN_CONF = 0.5f
-        private const val FRAME_INTERVAL_MS = 66L
+        // 30fps untuk snap — responsif, tidak terlalu berat CPU
+        private const val FRAME_INTERVAL_MS = 33L
+
+        private const val PREFS_CAPTURE = "zimba_capture"
+        private const val KEY_RESULT_CODE = "result_code"
+        private const val KEY_RESULT_DATA_URI = "result_data_uri"
     }
 
     private var interpreter: Interpreter? = null
@@ -48,6 +53,13 @@ class Detector(
         }
     }
 
+    /**
+     * Start detector.
+     * - Muat model.tflite
+     * - Auto-baca MediaProjection permission dari SharedPreferences "zimba_capture"
+     *   (diisi oleh MainActivity saat user approve request)
+     * - Kalau mediaProjectionIntent & resultCode dikirim eksplisit, itu yang dipakai
+     */
     fun start(
         mediaProjectionIntent: Intent? = null,
         resultCode: Int = -1
@@ -59,7 +71,25 @@ class Detector(
             return
         }
 
-        if (mediaProjectionIntent != null && resultCode != -1) {
+        // Ambil permission: eksplisit dulu, fallback ke SharedPreferences
+        var intent = mediaProjectionIntent
+        var code = resultCode
+
+        if (intent == null || code == -1) {
+            val prefs = context.getSharedPreferences(PREFS_CAPTURE, Context.MODE_PRIVATE)
+            val savedCode = prefs.getInt(KEY_RESULT_CODE, -1)
+            val savedUri = prefs.getString(KEY_RESULT_DATA_URI, null)
+            if (savedCode != -1 && savedUri != null) {
+                code = savedCode
+                intent = Intent().apply {
+                    val uri = android.net.Uri.parse(savedUri)
+                    putExtra("saved_uri", uri.toString())
+                }
+                Log.d(TAG, "using MediaProjection permission from prefs")
+            }
+        }
+
+        if (intent != null && code != -1) {
             try {
                 val svc = Intent(context, CaptureService::class.java)
                 context.startForegroundService(svc)
@@ -69,11 +99,10 @@ class Detector(
             val mgr = context.getSystemService(
                 Context.MEDIA_PROJECTION_SERVICE
             ) as MediaProjectionManager
-            mediaProjection = mgr.getMediaProjection(
-                resultCode, mediaProjectionIntent)
+            mediaProjection = mgr.getMediaProjection(code, intent)
             setupDisplay()
         } else {
-            Log.w(TAG, "no MediaProjection intent - capture disabled")
+            Log.w(TAG, "no MediaProjection permission - capture disabled")
         }
 
         running = true
