@@ -18,11 +18,14 @@ class ZimbaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        // === CRASH HANDLER — tulis crash_last.txt untuk diagnosis ===
+        // === CRASH HANDLER — tulis crash_last.txt di external files dir ===
+        // Path: /sdcard/Android/data/com.aistudio.zimba.gxmvkp/files/crash_last.txt
+        // Bisa dibaca lewat rish (bukan internal filesDir yang tidak accessible)
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                val f = File(filesDir, "crash_last.txt")
+                val baseDir = getExternalFilesDir(null) ?: filesDir
+                val f = File(baseDir, "crash_last.txt")
                 f.writeText(buildString {
                     appendLine("Time: ${System.currentTimeMillis()}")
                     appendLine("Thread: ${thread.name}")
