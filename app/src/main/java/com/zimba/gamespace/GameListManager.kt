@@ -160,16 +160,15 @@ object GameListManager {
         }
 
     /**
-     * Activates Zimba Boost for [packageName]:
-     * 1. Checks/requests Shizuku permission if needed
-     * 2. Captures original display snapshot before modification
-     * 3. Applies per-game display, texture config (beta), & EQ settings
-     * 4. Starts FloatingService overlay (if SYSTEM_ALERT_WINDOW granted)
-     * 5. Launches target game & displays toast "Zimba Boost Active — Green Mode"
+     * Activates Zimba Boost for [packageName].
+     * mediaIntent + mediaResultCode: hasil dari MediaProjection dialog di MainActivity.
+     * Diteruskan ke FloatingService.start() supaya Detector bisa aktif.
      */
     suspend fun activateBoostAndLaunch(
         context: Context,
-        packageName: String
+        packageName: String,
+        mediaIntent: Intent? = null,
+        mediaResultCode: Int = -1
     ): Result<String> {
         val appContext = context.applicationContext
         val settings = PerGameSettingsRepository.getGameSettings(appContext, packageName)
@@ -191,7 +190,7 @@ object GameListManager {
 
         // Start FloatingService foreground overlay if overlay permission is granted
         if (Settings.canDrawOverlays(appContext)) {
-            FloatingService.start(appContext, packageName)
+            FloatingService.start(appContext, packageName, mediaIntent, mediaResultCode)
         }
 
         // Launch the game
