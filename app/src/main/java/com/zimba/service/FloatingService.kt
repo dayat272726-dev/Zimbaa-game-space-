@@ -84,6 +84,8 @@ class FloatingService : Service() {
         const val ACTION_START = "com.zimba.service.START"
         const val ACTION_STOP_RESTORE = "com.zimba.service.STOP_RESTORE"
         const val EXTRA_GAME_PACKAGE = "extra_game_package"
+        const val EXTRA_MEDIA_INTENT = "extra_media_intent"
+        const val EXTRA_MEDIA_RESULT_CODE = "extra_media_result_code"
 
         private const val CHANNEL_ID = "zimba_performance_channel"
         private const val NOTIFICATION_ID = 1001
@@ -91,10 +93,19 @@ class FloatingService : Service() {
         private val _isRunning = MutableStateFlow(false)
         val isRunningFlow = _isRunning
 
-        fun start(context: Context, gamePackage: String) {
+        fun start(
+            context: Context,
+            gamePackage: String,
+            mediaIntent: Intent? = null,
+            mediaResultCode: Int = -1
+        ) {
             val intent = Intent(context, FloatingService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_GAME_PACKAGE, gamePackage)
+                if (mediaIntent != null && mediaResultCode != -1) {
+                    putExtra(EXTRA_MEDIA_INTENT, mediaIntent)
+                    putExtra(EXTRA_MEDIA_RESULT_CODE, mediaResultCode)
+                }
             }
             context.startForegroundService(intent)
         }
@@ -123,6 +134,8 @@ class FloatingService : Service() {
     private var hasSavedBubblePos: Boolean = false
 
     private var targetGamePackage: String = ""
+    private var lastMediaIntent: Intent? = null
+    private var lastMediaResultCode: Int = -1
     private var gameWatcherJob: Job? = null
     private var overlaySyncJob: Job? = null
     private var isRestoringOrStopping = false
@@ -193,6 +206,13 @@ class FloatingService : Service() {
                     ?: PerGameSettingsRepository.getActiveSnapshot(this)?.activeGamePackage
                     ?: ""
                 targetGamePackage = pkg
+                lastMediaIntent = if (Build.VERSION.SDK_INT >= 33) {
+                    intent?.getParcelableExtra(EXTRA_MEDIA_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent?.getParcelableExtra(EXTRA_MEDIA_INTENT)
+                }
+                lastMediaResultCode = intent?.getIntExtra(EXTRA_MEDIA_RESULT_CODE, -1) ?: -1
 
                 val initialSettings = if (pkg.isNotBlank()) {
                     PerGameSettingsRepository.getGameSettings(this, pkg)
@@ -271,7 +291,7 @@ class FloatingService : Service() {
         detector = Detector(this) { target ->
             aimController?.onDetection(target)
         }
-        detector?.start()
+        detector?.start(lastMediaIntent, lastMediaResultCode)
     }
 
     private fun stopAimFeature() {
@@ -495,7 +515,7 @@ class FloatingService : Service() {
                             shizukuConnected -> "Auto Drag ON (Shizuku)"
                             else -> "Auto Drag ON (Setup needed)"
                         }
-                                 },
+                    },
                     onToggleCrosshair = {
                         val next = !isCrosshairEnabledState.value
                         isCrosshairEnabledState.value = next
