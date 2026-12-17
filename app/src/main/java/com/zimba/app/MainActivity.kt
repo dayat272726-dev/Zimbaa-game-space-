@@ -1,10 +1,17 @@
 package com.zimba.app
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -41,16 +48,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import com.zimba.app.ui.OnboardingScreen
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
-import com.zimba.app.ui.theme.ZimbaForestGreen
 import com.zimba.app.ui.theme.ZimbaLightGreen
 import com.zimba.app.ui.theme.ZimbaNeonGreen
 import com.zimba.app.ui.theme.ZimbaTheme
+import com.zimba.gamespace.GameListManager
 import com.zimba.gamespace.PerGameSettingsRepository
 import com.zimba.monitor.PerformanceMonitor
 import com.zimba.shizuku.ShizukuHelper
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class AppStage {
     SPLASH,
@@ -60,8 +69,79 @@ private enum class AppStage {
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private const val TAG = "ZimbaMainActivity"
+
+        @Volatile
+        private var instance: MainActivity? = null
+
+        /**
+         * Digunakan oleh screen (mis. Game Space) untuk request boost + MediaProjection.
+         * Kalau instance null (activity sudah ditutup), return false.
+         */
+        fun requestBoost(packageName: String): Boolean {
+            val act = instance ?: return false
+            act.requestBoostWithCapture(packageName)
+            return true
+        }
+    }
+
+    private var pendingBoostPackage: String? = null
+
+    private val mediaProjectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val pkg = pendingBoostPackage
+        pendingBoostPackage = null
+        if (pkg == null) return@registerForActivityResult
+
+        lifecycleScope.launch {
+            val intent: Intent? = result.data
+            val code = result.resultCode
+
+            if (code == Activity.RESULT_OK && intent != null) {
+                Log.d(TAG, "MediaProjection granted for $pkg")
+                GameListManager.activateBoostAndLaunch(
+                    this@MainActivity, pkg, intent, code
+                )
+            } else {
+                Log.w(TAG, "MediaProjection denied")
+                Toast.makeText(
+                    this@MainActivity,
+                    "Screen capture denied — Auto Drag disabled",
+                    Toast.LENGTH_LONG
+                ).show()
+                GameListManager.activateBoostAndLaunch(
+                    this@MainActivity, pkg, null, -1
+                )
+            }
+        }
+    }
+
+    /**
+     * Request MediaProjection permission dulu, lalu boost.
+     * Dipanggil dari Game Space saat user tap "Boost".
+     */
+    fun requestBoostWithCapture(packageName: String) {
+        pendingBoostPackage = packageName
+        try {
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                as MediaProjectionManager
+            mediaProjectionLauncher.launch(mgr.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            Log.e(TAG, "MediaProjection launch failed: ${e.message}")
+            pendingBoostPackage = null
+            lifecycleScope.launch {
+                GameListManager.activateBoostAndLaunch(
+                    this@MainActivity, packageName, null, -1
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         enableEdgeToEdge()
         PerGameSettingsRepository.init(this)
         ShizukuHelper.init(this)
@@ -119,6 +199,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         ShizukuHelper.refreshState(this)
     }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -129,7 +214,6 @@ private fun ZimbaSplashScreen(
     val glowAlpha = remember { Animatable(0.35f) }
 
     LaunchedEffect(Unit) {
-        // Single smooth glow pulse on pure black background
         pulseScale.animateTo(
             targetValue = 1.08f,
             animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
@@ -192,7 +276,7 @@ private fun ZimbaSplashScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "GREEN PERFORMANCE ENGINE",
-                fontFamily = JetBrainsMonoFontFamily,
+                fontFamily = JetBrainsMonoFamily,
                 fontSize = 11.sp,
                 color = ZimbaLightGreen,
                 modifier = Modifier.alpha(glowAlpha.value)
