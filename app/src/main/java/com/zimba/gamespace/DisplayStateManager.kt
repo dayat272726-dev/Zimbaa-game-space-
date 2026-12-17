@@ -13,14 +13,14 @@ class DisplayStateManager(private val context: Context) {
         "zimba_display", Context.MODE_PRIVATE)
 
     suspend fun saveOriginal(pkg: String) = withContext(Dispatchers.IO) {
-        val densityOut = ShizukuHelper.execWithOutput("wm density")
-        val sizeOut = ShizukuHelper.execWithOutput("wm size")
-        val refreshOut = ShizukuHelper.execWithOutput(
-            "settings get system peak_refresh_rate")
-        val fpsOut = ShizukuHelper.execWithOutput(
-            "settings get global fps_limit")
-        val colorOut = ShizukuHelper.execWithOutput(
-            "settings get secure color_mode")
+        val densityOut = ShizukuHelper.exec("wm density").stdout
+        val sizeOut = ShizukuHelper.exec("wm size").stdout
+        val refreshOut = ShizukuHelper.exec(
+            "settings get system peak_refresh_rate").stdout
+        val fpsOut = ShizukuHelper.exec(
+            "settings get global fps_limit").stdout
+        val colorOut = ShizukuHelper.exec(
+            "settings get secure color_mode").stdout
 
         prefs.edit()
             .putString("orig_density_$pkg", parseDensity(densityOut))
