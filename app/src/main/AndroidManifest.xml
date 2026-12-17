@@ -48,6 +48,7 @@
             android:name="com.zimba.app.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.Zimba"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

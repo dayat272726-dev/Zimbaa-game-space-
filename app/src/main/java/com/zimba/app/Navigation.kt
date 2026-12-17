@@ -1,5 +1,7 @@
 package com.zimba.app
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.R
 import com.zimba.app.ui.AboutScreen
 import com.zimba.app.ui.GamesScreen
 import com.zimba.app.ui.SettingsScreen
@@ -56,48 +57,10 @@ const val ROUTE_ABOUT = "about"
 
 private data class ZimbaNavItem(
     val route: String,
-    val labelRes: Int,
+    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
-)
-
-private val navItems = listOf(
-    ZimbaNavItem(
-        route = ROUTE_GAMES,
-        labelRes = R.string.nav_games,
-        selectedIcon = Icons.Filled.SportsEsports,
-        unselectedIcon = Icons.Outlined.SportsEsports,
-        testTag = "nav_games"
-    ),
-    ZimbaNavItem(
-        route = ROUTE_TOUCH,
-        labelRes = R.string.nav_touch,
-        selectedIcon = Icons.Filled.TouchApp,
-        unselectedIcon = Icons.Outlined.TouchApp,
-        testTag = "nav_touch"
-    ),
-    ZimbaNavItem(
-        route = ROUTE_LAB,
-        labelRes = R.string.nav_lab,
-        selectedIcon = Icons.Filled.Science,
-        unselectedIcon = Icons.Outlined.Science,
-        testTag = "nav_lab"
-    ),
-    ZimbaNavItem(
-        route = ROUTE_SETTINGS,
-        labelRes = R.string.nav_settings,
-        selectedIcon = Icons.Filled.Settings,
-        unselectedIcon = Icons.Outlined.Settings,
-        testTag = "nav_settings"
-    ),
-    ZimbaNavItem(
-        route = ROUTE_ABOUT,
-        labelRes = R.string.nav_about,
-        selectedIcon = Icons.Filled.Info,
-        unselectedIcon = Icons.Outlined.Info,
-        testTag = "nav_about"
-    )
 )
 
 @Composable
@@ -108,6 +71,45 @@ fun ZimbaMainShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val privilegeState by ShizukuHelper.state.collectAsState()
+    val strings = LocaleManager.rememberStrings()
+
+    val navItems = listOf(
+        ZimbaNavItem(
+            route = ROUTE_GAMES,
+            label = strings.navGames,
+            selectedIcon = Icons.Filled.SportsEsports,
+            unselectedIcon = Icons.Outlined.SportsEsports,
+            testTag = "nav_games"
+        ),
+        ZimbaNavItem(
+            route = ROUTE_TOUCH,
+            label = strings.navTouch,
+            selectedIcon = Icons.Filled.TouchApp,
+            unselectedIcon = Icons.Outlined.TouchApp,
+            testTag = "nav_touch"
+        ),
+        ZimbaNavItem(
+            route = ROUTE_LAB,
+            label = strings.navLab,
+            selectedIcon = Icons.Filled.Science,
+            unselectedIcon = Icons.Outlined.Science,
+            testTag = "nav_lab"
+        ),
+        ZimbaNavItem(
+            route = ROUTE_SETTINGS,
+            label = strings.navSettings,
+            selectedIcon = Icons.Filled.Settings,
+            unselectedIcon = Icons.Outlined.Settings,
+            testTag = "nav_settings"
+        ),
+        ZimbaNavItem(
+            route = ROUTE_ABOUT,
+            label = strings.navAbout,
+            selectedIcon = Icons.Filled.Info,
+            unselectedIcon = Icons.Outlined.Info,
+            testTag = "nav_about"
+        )
+    )
 
     Scaffold(
         containerColor = ZimbaCharcoal,
@@ -122,22 +124,28 @@ fun ZimbaMainShell(
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                            if (currentRoute != item.route) {
+                                navController.navigate(item.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         },
                         icon = {
                             Icon(
                                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                contentDescription = stringResource(item.labelRes)
+                                contentDescription = item.label
                             )
                         },
                         label = {
-                            Text(text = stringResource(item.labelRes))
+                            Text(
+                                text = item.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color.Black,
@@ -159,7 +167,11 @@ fun ZimbaMainShell(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = ROUTE_GAMES
+                startDestination = ROUTE_GAMES,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None }
             ) {
                 composable(ROUTE_GAMES) {
                     GamesScreen(

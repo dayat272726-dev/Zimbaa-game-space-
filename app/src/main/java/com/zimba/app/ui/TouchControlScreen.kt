@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zimba.app.LocaleManager
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaAmberAlert
 import com.zimba.app.ui.theme.ZimbaCardBorder
@@ -93,7 +94,9 @@ import com.zimba.data.MacroEventType
 import com.zimba.data.MacroRepository
 import com.zimba.data.TouchSettings
 import com.zimba.data.TouchSettingsManager
+import com.zimba.service.TouchGestureDispatcher
 import com.zimba.service.ZimbaTouchService
+import com.zimba.shizuku.ShizukuHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -112,9 +115,13 @@ fun TouchControlScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val strings = LocaleManager.rememberStrings()
     val touchSettings by TouchSettingsManager.settingsFlow.collectAsState()
     val macros by MacroRepository.getAll(context).collectAsState(initial = emptyList())
     val accessibilityConnected by ZimbaTouchService.isConnected.collectAsState()
+    val privilegeState by ShizukuHelper.state.collectAsState()
+    val shizukuReady = privilegeState.isConnected
+    val engineReady = accessibilityConnected || shizukuReady
     val gestureStatus by ZimbaTouchService.lastGestureStatus.collectAsState()
 
     var activeSection by remember { mutableStateOf(TouchTabSection.AUTO_DRAG) }
@@ -135,27 +142,31 @@ fun TouchControlScreen(
         ) {
             Column {
                 Text(
-                    text = "TOUCH ENGINE",
+                    text = strings.touchEngineTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White
                 )
                 Text(
-                    text = "Auto Drag • Macro • Sensitivity",
+                    text = strings.touchEngineSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = ZimbaLightGreen
                 )
             }
             Surface(
-                color = if (accessibilityConnected) Color(0xFF132D19) else Color(0xFF2D2412),
+                color = if (engineReady) Color(0xFF132D19) else Color(0xFF2D2412),
                 shape = RoundedCornerShape(999.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (accessibilityConnected) ZimbaForestGreen else ZimbaAmberAlert
+                    if (engineReady) ZimbaForestGreen else ZimbaAmberAlert
                 )
             ) {
                 Text(
-                    text = if (accessibilityConnected) "ACCESSIBILITY ON" else "SERVICE OFF",
-                    color = if (accessibilityConnected) ZimbaNeonGreen else ZimbaAmberAlert,
+                    text = when {
+                        accessibilityConnected -> strings.touchEngineReadyAcc
+                        shizukuReady -> strings.touchEngineReadyShizuku
+                        else -> strings.touchEngineNeedPerm
+                    },
+                    color = if (engineReady) ZimbaNeonGreen else ZimbaAmberAlert,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -163,8 +174,8 @@ fun TouchControlScreen(
             }
         }
 
-        // Accessibility Service Activation Card
-        if (!accessibilityConnected) {
+        // Accessibility Service Activation Card — ONLY shown if Shizuku is NOT connected
+        if (!engineReady) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1D2315)),
                 border = BorderStroke(1.dp, ZimbaAmberAlert.copy(alpha = 0.7f)),
@@ -184,7 +195,7 @@ fun TouchControlScreen(
                         Icon(Icons.Filled.AccessibilityNew, contentDescription = null, tint = ZimbaAmberAlert)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Enable Zimba Touch Engine in Accessibility Settings to dispatch gestures into games.",
+                            text = strings.accessibilityBanner,
                             color = Color.White,
                             fontSize = 12.sp
                         )
@@ -200,13 +211,17 @@ fun TouchControlScreen(
                         ),
                         modifier = Modifier.testTag("enable_accessibility_button")
                     ) {
-                        Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.enableBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         } else {
             Text(
-                text = "Engine Status: $gestureStatus",
+                text = if (accessibilityConnected) {
+                    "Engine Status: $gestureStatus"
+                } else {
+                    "Engine Status: Shizuku Direct Touch Active"
+                },
                 color = ZimbaNeonGreen,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 11.sp
@@ -234,12 +249,29 @@ fun TouchControlScreen(
         when (activeSection) {
             TouchTabSection.AUTO_DRAG -> AutoDragSection(
                 settings = touchSettings,
-                onUpdate = { updated -> TouchSettingsManager.updateAsync(context) { updated } },
+                onUpdate = { updated ->
+                    TouchSettingsManager.updateAsync(context) { updated }
+                    if (updated.autodragEnabled && shizukuReady && !accessibilityConnected) {
+                        scope.launch(Dispatchers.IO) {
+                            TouchGestureDispatcher.ensureTouchEngineViaShizuku(context)
+                        }
+                    }
+                },
                 modifier = Modifier.weight(1f)
             )
             TouchTabSection.SENSITIVITY -> SensitivitySection(
                 settings = touchSettings,
-                onUpdate = { updated -> TouchSettingsManager.updateAsync(context) { updated } },
+                onUpdate = { updated ->
+                    TouchSettingsManager.updateAsync(context) { updated }
+                    if (shizukuReady) {
+                        scope.launch(Dispatchers.IO) {
+                            TouchGestureDispatcher.syncPointerSpeedViaShizuku()
+                            if (updated.sensitivityEnabled && !accessibilityConnected) {
+                                TouchGestureDispatcher.ensureTouchEngineViaShizuku(context)
+                            }
+                        }
+                    }
+                },
                 modifier = Modifier.weight(1f)
             )
             TouchTabSection.MACRO -> MacroSection(
@@ -248,6 +280,11 @@ fun TouchControlScreen(
                 onToggleOverlayVisible = { visible ->
                     TouchSettingsManager.updateAsync(context) {
                         it.copy(macroOverlayVisible = visible)
+                    }
+                    if (visible && shizukuReady && !accessibilityConnected) {
+                        scope.launch(Dispatchers.IO) {
+                            TouchGestureDispatcher.ensureTouchEngineViaShizuku(context)
+                        }
                     }
                 },
                 onUpdateMacro = { macro ->
@@ -263,7 +300,7 @@ fun TouchControlScreen(
                 onRunMacro = { macro ->
                     scope.launch(Dispatchers.IO) {
                         val events = MacroRepository.getEventsForMacro(context, macro.id)
-                        ZimbaTouchService.getInstance()?.executeMacro(macro, events)
+                        TouchGestureDispatcher.executeMacro(context, macro, events)
                     }
                 },
                 onCreateClick = { showNewMacroDialog = true },

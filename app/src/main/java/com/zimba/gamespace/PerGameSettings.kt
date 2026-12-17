@@ -2,6 +2,7 @@ package com.zimba.gamespace
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.zimba.app.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +71,7 @@ object PerGameSettingsRepository {
     private const val KEY_DEFAULT_PREFIX = "default_profile"
     private const val KEY_GAME_PREFIX = "game_profile_"
     private const val KEY_TOUCH_PROFILES = "touch_profiles_json"
+    private const val KEY_APP_LANGUAGE = "app_language_code"
 
     private lateinit var prefs: SharedPreferences
 
@@ -98,6 +100,16 @@ object PerGameSettingsRepository {
 
     fun setOnboardingCompleted(context: Context, completed: Boolean) {
         ensurePrefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply()
+    }
+
+    fun getAppLanguage(context: Context): AppLanguage {
+        val code = ensurePrefs(context).getString(KEY_APP_LANGUAGE, AppLanguage.INDONESIA.code)
+        return AppLanguage.fromCode(code)
+    }
+
+    fun setAppLanguage(context: Context, language: AppLanguage) {
+        ensurePrefs(context).edit().putString(KEY_APP_LANGUAGE, language.code).apply()
+        _settingsVersion.value++
     }
 
     fun getDefaultSettings(context: Context): PerGameSettings {

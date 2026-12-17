@@ -17,6 +17,7 @@ class ZimbaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         PerGameSettingsRepository.init(this)
+        LocaleManager.init(this)
         TouchSettingsManager.init(this)
         MacroRepository.initAndSeedIfEmpty(this)
         ShizukuHelper.init(this)

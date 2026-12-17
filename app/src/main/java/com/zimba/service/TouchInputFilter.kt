@@ -55,14 +55,14 @@ class TouchInputFilter(private val context: Context) {
         } else {
             val view = sensorView ?: return
             val params = sensorParams ?: return
+            val wasEditor = view.editorMode
             view.editorMode = editorMode
-            // Avoid overwriting params while user is actively dragging in editor mode
-            if (!view.isBeingEdited) {
+            // Avoid moving overlay while user is editing or if geometry hasn't changed
+            if (!view.isBeingEdited && (wasEditor != editorMode || params.width != w || params.height != h)) {
                 params.x = x
                 params.y = y
                 params.width = w
                 params.height = h
-                // Keep touchable only when ZimbaTouchService is connected or in editor mode
                 params.flags = buildWindowFlags(editorMode)
                 try {
                     windowManager.updateViewLayout(view, params)

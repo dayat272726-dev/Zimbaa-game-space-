@@ -80,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zimba.app.LocaleManager
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaCardBorder
 import com.zimba.app.ui.theme.ZimbaCardElevated
@@ -108,6 +109,7 @@ fun GamesScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val strings = LocaleManager.rememberStrings()
     val metrics by PerformanceMonitor.metrics.collectAsState()
     val settingsVersion by PerGameSettingsRepository.settingsVersion.collectAsState()
     val activeBoostPkg by PerGameSettingsRepository.activeBoostPackage.collectAsState()
@@ -239,8 +241,8 @@ fun GamesScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text("Masuk ke", color = ZimbaLightGreen, fontSize = 11.sp)
-                        Text("Game Space", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(strings.enterGameSpaceTop, color = ZimbaLightGreen, fontSize = 11.sp)
+                        Text(strings.enterGameSpaceTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                 }
                 Box(
@@ -278,7 +280,7 @@ fun GamesScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Perpustakaan Game (${games.size})",
+                text = "${strings.gameLibrary} (${games.size})",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White
             )
@@ -295,7 +297,7 @@ fun GamesScreen(
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Tambah +", fontSize = 12.sp)
+                Text(strings.addApp, fontSize = 12.sp)
             }
         }
 
@@ -318,12 +320,12 @@ fun GamesScreen(
                         modifier = Modifier.size(56.dp)
                     )
                     Text(
-                        text = "Belum ada game terdeteksi",
+                        text = strings.noGamesTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White
                     )
                     Text(
-                        text = "Pasang game (misal Free Fire MAX) atau ketuk Tambah + untuk menyematkan aplikasi ke Zimba Game Space.",
+                        text = strings.noGamesSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = ZimbaLightGreen
                     )
@@ -344,6 +346,7 @@ fun GamesScreen(
                     val isCurrentlyBoosted = activeBoostPkg == game.packageName
                     GameGridCard(
                         game = game,
+                        playLabel = strings.playBtn,
                         boostEnabled = gameSettings.boostEnabled || isCurrentlyBoosted,
                         isRunningBoost = isCurrentlyBoosted,
                         refreshRateHz = gameSettings.refreshRateHz,
@@ -381,7 +384,7 @@ fun GamesScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "SIAP DIMAINKAN",
+                    text = strings.readyToPlay,
                     color = ZimbaLightGreen.copy(alpha = 0.7f),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp
@@ -401,11 +404,11 @@ fun GamesScreen(
                     ) {
                         Icon(Icons.Filled.Tune, contentDescription = null, tint = ZimbaNeonGreen, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Tuning", color = ZimbaNeonGreen, fontSize = 12.sp)
+                        Text(strings.tuningBtn, color = ZimbaNeonGreen, fontSize = 12.sp)
                     }
                 }
 
-                // Mode Cards: Game Space vs Langsung
+                // Mode Cards: Game Space vs Direct
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         modifier = Modifier
@@ -416,7 +419,7 @@ fun GamesScreen(
                         border = BorderStroke(1.5.dp, if (useGameSpaceMode) ZimbaNeonGreen else ZimbaCardBorder)
                     ) {
                         Text(
-                            text = "Game Space",
+                            text = strings.modeGameSpace,
                             color = if (useGameSpaceMode) ZimbaNeonGreen else Color.White,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(14.dp)
@@ -431,7 +434,7 @@ fun GamesScreen(
                         border = BorderStroke(1.5.dp, if (!useGameSpaceMode) ZimbaNeonGreen else ZimbaCardBorder)
                     ) {
                         Text(
-                            text = "Langsung",
+                            text = strings.modeDirect,
                             color = if (!useGameSpaceMode) ZimbaNeonGreen else Color.White,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(14.dp)
@@ -439,9 +442,9 @@ fun GamesScreen(
                     }
                 }
 
-                // YANG AKTIF Badges
+                // Active features badges
                 Text(
-                    text = "YANG AKTIF",
+                    text = strings.activeFeatures,
                     color = ZimbaLightGreen.copy(alpha = 0.7f),
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp
@@ -489,7 +492,7 @@ fun GamesScreen(
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (useGameSpaceMode) "Main (VIA GAME SPACE)" else "Main Langsung",
+                        text = if (useGameSpaceMode) strings.playViaGameSpace else strings.playDirect,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -635,6 +638,7 @@ private fun TelemetryStat(
 @Composable
 private fun GameGridCard(
     game: GameAppInfo,
+    playLabel: String,
     boostEnabled: Boolean,
     isRunningBoost: Boolean,
     refreshRateHz: Int,
@@ -776,7 +780,7 @@ private fun GameGridCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text("Main", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(playLabel, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }

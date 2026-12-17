@@ -13,7 +13,7 @@ import android.view.WindowManager
 import android.widget.TextView
 import com.zimba.data.Macro
 import com.zimba.data.MacroRepository
-import com.zimba.service.ZimbaTouchService
+import com.zimba.service.TouchGestureDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -201,7 +201,7 @@ class MacroTriggerOverlay(
                     } else if (!placementMode) {
                         scope.launch(Dispatchers.IO) {
                             val events = MacroRepository.getEventsForMacro(context, macro.id)
-                            ZimbaTouchService.getInstance()?.executeMacro(macro, events)
+                            TouchGestureDispatcher.executeMacro(context, macro, events)
                         }
                     }
                     true

@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,20 +26,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwipeUp
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
@@ -71,6 +68,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.zimba.app.LocaleManager
+import com.zimba.app.ZimbaStrings
 import com.zimba.data.Macro
 import com.zimba.data.TouchSettings
 import com.zimba.monitor.PerformanceMetrics
@@ -110,6 +110,7 @@ fun FloatingHudOverlayUi(
     touchSettings: TouchSettings,
     macros: List<Macro>,
     accessibilityConnected: Boolean,
+    shizukuActive: Boolean,
     dndEnabled: Boolean,
     crosshairEnabled: Boolean,
     dragAreaEditing: Boolean,
@@ -137,29 +138,48 @@ fun FloatingHudOverlayUi(
     onStopAndRestore: () -> Unit
 ) {
     val mono = remember { FontFamily(Font(R.font.jetbrains_mono, FontWeight.Bold)) }
+    val strings = LocaleManager.rememberStrings()
+    val touchEngineReady = accessibilityConnected || shizukuActive
 
     if (!expanded) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Color(0xD80A0F0A))
                     .border(
-                        width = 2.dp,
+                        width = 1.8.dp,
                         brush = Brush.linearGradient(listOf(HudNeon, HudPrimary)),
                         shape = CircleShape
                     )
-                    .clickable { onToggleExpand(true) },
+                    .clickable { onToggleExpand(true) }
+                    .testTag("hud_bubble_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Z", color = HudNeon, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("${metrics.fps}", color = HudLight, fontSize = 9.sp, fontFamily = mono)
+                    Text("Z", color = HudNeon, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("${metrics.fps}", color = HudLight, fontSize = 8.sp, fontFamily = mono)
                 }
             }
-            if (touchSettings.monitorMiniVisible) {
+            if (dragAreaEditing) {
                 Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    color = Color(0xFF14381E),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, HudNeon),
+                    modifier = Modifier.clickable { onToggleDragAreaEditor(false) }
+                ) {
+                    Text(
+                        text = strings.hudDoneAreaChip,
+                        color = HudNeon,
+                        fontFamily = mono,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+            } else if (touchSettings.monitorMiniVisible) {
+                Spacer(modifier = Modifier.height(3.dp))
                 Surface(
                     color = Color(0xCC0A0F0A),
                     shape = RoundedCornerShape(8.dp),
@@ -169,8 +189,8 @@ fun FloatingHudOverlayUi(
                         text = String.format(Locale.US, "%dFPS %.0f°C", metrics.fps, metrics.temperatureC),
                         color = HudNeon,
                         fontFamily = mono,
-                        fontSize = 9.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        fontSize = 8.sp,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -180,28 +200,31 @@ fun FloatingHudOverlayUi(
 
     Surface(
         modifier = Modifier
-            .widthIn(min = 320.dp, max = 380.dp)
-            .padding(4.dp),
-        shape = RoundedCornerShape(20.dp),
+            .width(256.dp)
+            .heightIn(max = 396.dp)
+            .padding(2.dp),
+        shape = RoundedCornerShape(18.dp),
         color = HudBg,
         border = BorderStroke(1.5.dp, HudPrimary),
-        shadowElevation = 14.dp
+        shadowElevation = 12.dp
     ) {
         Column(
             modifier = Modifier
-                .padding(12.dp)
+                .padding(10.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             when (section) {
                 HudSection.MAIN -> MainHudMenu(
+                    strings = strings,
                     targetGamePackage = targetGamePackage,
                     metrics = metrics,
                     timerState = timerState,
                     touchSettings = touchSettings,
-                    accessibilityConnected = accessibilityConnected,
+                    touchEngineReady = touchEngineReady,
                     dndEnabled = dndEnabled,
                     crosshairEnabled = crosshairEnabled,
+                    dragAreaEditing = dragAreaEditing,
                     brightnessFraction = brightnessFraction,
                     volumeFraction = volumeFraction,
                     statusFeedback = statusFeedback,
@@ -225,6 +248,7 @@ fun FloatingHudOverlayUi(
                 )
 
                 HudSection.SENSITIVITY -> SensitivitySubPanel(
+                    strings = strings,
                     initial = touchSettings,
                     dragAreaEditing = dragAreaEditing,
                     mono = mono,
@@ -252,13 +276,15 @@ fun FloatingHudOverlayUi(
 
 @Composable
 private fun MainHudMenu(
+    strings: ZimbaStrings,
     targetGamePackage: String,
     metrics: PerformanceMetrics,
     timerState: TimerState,
     touchSettings: TouchSettings,
-    accessibilityConnected: Boolean,
+    touchEngineReady: Boolean,
     dndEnabled: Boolean,
     crosshairEnabled: Boolean,
+    dragAreaEditing: Boolean,
     brightnessFraction: Float,
     volumeFraction: Float,
     statusFeedback: String,
@@ -280,7 +306,7 @@ private fun MainHudMenu(
     onOpenAccessibilitySettings: () -> Unit,
     onStopAndRestore: () -> Unit
 ) {
-    val timeText = remember(metrics.lastUpdatedMs) {
+    val timeText = remember(metrics.lastUpdatedMs / 60_000L) {
         SimpleDateFormat("HH:mm", Locale.US).format(Date())
     }
 
@@ -292,55 +318,59 @@ private fun MainHudMenu(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("ZIMBA HUD", color = HudNeon, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(timeText, color = HudLight.copy(alpha = 0.7f), fontFamily = mono, fontSize = 11.sp)
+                Text("ZIMBA HUD", color = HudNeon, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(timeText, color = HudLight.copy(alpha = 0.7f), fontFamily = mono, fontSize = 10.sp)
             }
             Text(
                 text = targetGamePackage.ifBlank { "Green Tactical Mode" },
                 color = HudLight.copy(alpha = 0.7f),
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onCollapse) {
-            Icon(Icons.Filled.Close, contentDescription = "Close HUD", tint = HudNeon)
+        IconButton(onClick = onCollapse, modifier = Modifier.testTag("hud_close_button")) {
+            Icon(Icons.Filled.Close, contentDescription = "Close HUD", tint = HudNeon, modifier = Modifier.size(18.dp))
         }
     }
 
-    if (!accessibilityConnected) {
+    // Show Accessibility setup hint ONLY if neither Shizuku nor Accessibility is active
+    if (!touchEngineReady) {
         Surface(
             color = Color(0x33FFD740),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, Color(0xFFFFD740)),
-            modifier = Modifier.clickable { onOpenAccessibilitySettings() }
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenAccessibilitySettings() }
         ) {
             Text(
-                text = "Tap to enable ZimbaTouchService (Accessibility) for Auto Drag & Macro",
+                text = strings.accessibilityBanner,
                 color = Color(0xFFFFECB3),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                fontSize = 10.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
             )
         }
     }
 
-    // Center Circular Gauge + Live Stats (FPS, Temp, Ping)
+    // Compact FPS Gauge + Monospace Telemetry Card
     Surface(
         color = HudCard,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, HudBorder)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Circular FPS Ring
             Box(
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(54.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val fpsProgress = (metrics.fps / 120f).coerceIn(0.1f, 1f)
@@ -350,58 +380,65 @@ private fun MainHudMenu(
                         startAngle = -220f,
                         sweepAngle = 260f,
                         useCenter = false,
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawArc(
                         color = HudNeon,
                         startAngle = -220f,
                         sweepAngle = 260f * fpsProgress,
                         useCenter = false,
-                        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("FPS", color = HudLight, fontSize = 9.sp)
-                    Text("${metrics.fps}", color = HudNeon, fontFamily = mono, fontSize = 18.sp)
+                    Text("FPS", color = HudLight, fontSize = 8.sp)
+                    Text("${metrics.fps}", color = HudNeon, fontFamily = mono, fontSize = 14.sp)
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
-                    text = String.format(Locale.US, "TEMP: %.1f°C", metrics.temperatureC),
+                    text = String.format(Locale.US, "TEMP %.1f°C", metrics.temperatureC),
                     color = if (metrics.isOverheating) Color(0xFFFF5252) else HudLight,
                     fontFamily = mono,
-                    fontSize = 12.sp
+                    fontSize = 10.sp,
+                    maxLines = 1
                 )
                 Text(
-                    text = "PING: ${if (metrics.pingMs >= 0) "${metrics.pingMs}ms" else "--"}",
+                    text = "PING ${if (metrics.pingMs >= 0) "${metrics.pingMs}ms" else "--"}",
                     color = HudNeon,
                     fontFamily = mono,
-                    fontSize = 12.sp
+                    fontSize = 10.sp,
+                    maxLines = 1
                 )
                 Text(
-                    text = "TIMER: ${timerState.formatted}",
+                    text = "TIME ${timerState.formatted}",
                     color = HudLight,
                     fontFamily = mono,
-                    fontSize = 11.sp
+                    fontSize = 10.sp,
+                    maxLines = 1
                 )
             }
 
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(
                     onClick = onTimerStartPause,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    border = BorderStroke(1.dp, HudPrimary)
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                    border = BorderStroke(1.dp, HudPrimary),
+                    modifier = Modifier.height(28.dp)
                 ) {
-                    Text(if (timerState.isRunning) "Pause" else "Start", color = HudNeon, fontSize = 10.sp)
+                    Text(if (timerState.isRunning) "Pause" else "Start", color = HudNeon, fontSize = 9.sp)
                 }
-                Spacer(modifier = Modifier.height(4.dp))
                 OutlinedButton(
                     onClick = onTimerReset,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    border = BorderStroke(1.dp, HudBorder)
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                    border = BorderStroke(1.dp, HudBorder),
+                    modifier = Modifier.height(28.dp)
                 ) {
-                    Text("Reset", color = HudLight, fontSize = 10.sp)
+                    Text("Reset", color = HudLight, fontSize = 9.sp)
                 }
             }
         }
@@ -410,28 +447,30 @@ private fun MainHudMenu(
     if (metrics.isOverheating) {
         Surface(
             color = Color(0x33FF5252),
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             border = BorderStroke(1.dp, Color(0xFFFF5252))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(8.dp),
+                    .padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "Heat Alert > 42°C! Tap Kill BG to cool down.",
+                    text = strings.hudHeatAlert,
                     color = Color(0xFFFFCDD2),
-                    fontSize = 11.sp
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
     }
 
-    // Feature Grid Row 1 (Video 2 inspired: Macro | Sensitivitas | Drag)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Compact 3x3 Feature Grid
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         HudTileButton(
             icon = Icons.Filled.GpsFixed,
             label = "Macro",
@@ -441,7 +480,7 @@ private fun MainHudMenu(
         )
         HudTileButton(
             icon = Icons.Filled.TouchApp,
-            label = "Sensitivitas",
+            label = strings.sensitivityTitle,
             active = touchSettings.sensitivityEnabled,
             onClick = onOpenSensitivity,
             modifier = Modifier.weight(1f)
@@ -455,8 +494,7 @@ private fun MainHudMenu(
         )
     }
 
-    // Feature Grid Row 2 (Crosshair | Monitor | Area Drag)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         HudTileButton(
             icon = Icons.Filled.MyLocation,
             label = "Crosshair",
@@ -472,16 +510,17 @@ private fun MainHudMenu(
             modifier = Modifier.weight(1f)
         )
         HudTileButton(
-            icon = Icons.Filled.Settings,
-            label = "Area Drag",
-            active = false,
+            icon = Icons.Filled.Tune,
+            label = strings.hudDragAreaTile,
+            active = dragAreaEditing,
             onClick = onToggleDragArea,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .testTag("hud_drag_area_tile")
         )
     }
 
-    // System Actions Row 3 (Kill BG | Notifikasi DND | Screenshot)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         HudTileButton(
             icon = Icons.Filled.CleaningServices,
             label = "Kill BG",
@@ -491,7 +530,7 @@ private fun MainHudMenu(
         )
         HudTileButton(
             icon = Icons.Filled.NotificationsOff,
-            label = "Notifikasi",
+            label = strings.hudNotificationsTile,
             active = dndEnabled,
             onClick = onToggleDnd,
             modifier = Modifier.weight(1f)
@@ -505,28 +544,28 @@ private fun MainHudMenu(
         )
     }
 
-    // Quick Brightness & Volume Sliders (as shown in Video 2)
+    // Compact Brightness & Volume Sliders
     Surface(
         color = HudCard,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, HudBorder)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Brightness6, contentDescription = null, tint = HudNeon, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.Brightness6, contentDescription = null, tint = HudNeon, modifier = Modifier.size(14.dp))
                 Slider(
                     value = brightnessFraction,
                     onValueChange = onBrightnessChange,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(28.dp),
                     colors = SliderDefaults.colors(thumbColor = HudNeon, activeTrackColor = HudPrimary)
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = HudNeon, modifier = Modifier.size(16.dp))
+                Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = HudNeon, modifier = Modifier.size(14.dp))
                 Slider(
                     value = volumeFraction,
                     onValueChange = onVolumeChange,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(28.dp),
                     colors = SliderDefaults.colors(thumbColor = HudNeon, activeTrackColor = HudPrimary)
                 )
             }
@@ -534,20 +573,31 @@ private fun MainHudMenu(
     }
 
     if (statusFeedback.isNotBlank()) {
-        Text(statusFeedback, color = HudNeon, fontFamily = mono, fontSize = 10.sp)
+        Text(
+            text = statusFeedback,
+            color = HudNeon,
+            fontFamily = mono,
+            fontSize = 9.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 
     OutlinedButton(
         onClick = onStopAndRestore,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
         border = BorderStroke(1.dp, HudPrimary)
     ) {
-        Text("End Boost & Restore Settings", color = HudLight, fontSize = 11.sp)
+        Text(strings.hudEndRestore, color = HudLight, fontSize = 10.sp)
     }
 }
 
 @Composable
 private fun SensitivitySubPanel(
+    strings: ZimbaStrings,
     initial: TouchSettings,
     dragAreaEditing: Boolean,
     mono: FontFamily,
@@ -568,21 +618,28 @@ private fun SensitivitySubPanel(
         IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = HudNeon)
         }
-        Text("Pengaturan Sensitivitas", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(
+            text = strings.sensitivityTitle,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 
     Surface(
         color = HudCard,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, HudBorder)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Aktifkan Sensitivitas", color = Color.White, fontSize = 12.sp)
+                Text(strings.sensitivityEnable, color = Color.White, fontSize = 11.sp)
                 Switch(
                     checked = enabled,
                     onCheckedChange = { enabled = it },
@@ -594,7 +651,7 @@ private fun SensitivitySubPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Akselerasi Sentuhan", color = Color.White, fontSize = 12.sp)
+                Text(strings.touchAcceleration, color = Color.White, fontSize = 11.sp)
                 Switch(
                     checked = accel,
                     onCheckedChange = { accel = it },
@@ -604,13 +661,12 @@ private fun SensitivitySubPanel(
         }
     }
 
-    // Interactive Touch Preview Box (matching Video 2)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(90.dp)
-            .background(Color(0xFF0A100A), RoundedCornerShape(12.dp))
-            .border(1.dp, HudPrimary, RoundedCornerShape(12.dp))
+            .height(74.dp)
+            .background(Color(0xFF0A100A), RoundedCornerShape(10.dp))
+            .border(1.dp, HudPrimary, RoundedCornerShape(10.dp))
             .pointerInput(axisX, axisY) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
@@ -625,28 +681,28 @@ private fun SensitivitySubPanel(
             val py = previewDot.y * size.height
             drawLine(HudNeon.copy(alpha = 0.35f), Offset(px, 0f), Offset(px, size.height), strokeWidth = 1.5f)
             drawLine(HudNeon.copy(alpha = 0.35f), Offset(0f, py), Offset(size.width, py), strokeWidth = 1.5f)
-            drawCircle(HudPrimary.copy(alpha = 0.3f), radius = 16.dp.toPx(), center = Offset(px, py))
-            drawCircle(HudNeon, radius = 6.dp.toPx(), center = Offset(px, py))
+            drawCircle(HudPrimary.copy(alpha = 0.3f), radius = 14.dp.toPx(), center = Offset(px, py))
+            drawCircle(HudNeon, radius = 5.dp.toPx(), center = Offset(px, py))
         }
         Text(
-            text = "Touch Preview (${String.format(Locale.US, "%.2f", axisX)}x, ${String.format(Locale.US, "%.2f", axisY)}y)",
+            text = "Preview (${String.format(Locale.US, "%.2f", axisX)}x, ${String.format(Locale.US, "%.2f", axisY)}y)",
             color = HudLight,
             fontFamily = mono,
-            fontSize = 10.sp,
+            fontSize = 9.sp,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(6.dp)
+                .padding(5.dp)
         )
     }
 
     AxisStepperRow(
-        label = "Sensitivitas Y",
+        label = strings.sensitivityY,
         value = axisY,
         mono = mono,
         onValueChange = { axisY = it }
     )
     AxisStepperRow(
-        label = "Sensitivitas X",
+        label = strings.sensitivityX,
         value = axisX,
         mono = mono,
         onValueChange = { axisX = it }
@@ -658,19 +714,21 @@ private fun SensitivitySubPanel(
         border = BorderStroke(1.dp, if (dragAreaEditing) HudNeon else HudBorder)
     ) {
         Text(
-            text = if (dragAreaEditing) "Selesai Atur Area Drag" else "Area Drag (Atur posisi & ukuran)",
+            text = if (dragAreaEditing) strings.dragAreaDoneBtn else strings.dragAreaBtn,
             color = HudNeon,
-            fontSize = 12.sp
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
             onClick = onBack,
             modifier = Modifier.weight(1f),
             border = BorderStroke(1.dp, HudBorder)
         ) {
-            Text("BATAL", color = HudLight)
+            Text(strings.cancelBtn, color = HudLight, fontSize = 11.sp)
         }
         Button(
             onClick = {
@@ -686,7 +744,7 @@ private fun SensitivitySubPanel(
             modifier = Modifier.weight(1f),
             colors = ButtonDefaults.buttonColors(containerColor = HudPrimary, contentColor = Color.Black)
         ) {
-            Text("SIMPAN", fontWeight = FontWeight.Bold)
+            Text(strings.saveBtn, fontWeight = FontWeight.Bold, fontSize = 11.sp)
         }
     }
 }
@@ -703,25 +761,25 @@ private fun AxisStepperRow(
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, HudBorder)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(label, color = Color.White, fontSize = 12.sp)
+                Text(label, color = Color.White, fontSize = 11.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onValueChange((value - 0.05f).coerceIn(0.5f, 2.0f)) }) {
-                        Icon(Icons.Filled.Remove, contentDescription = "Decrease", tint = HudNeon, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Remove, contentDescription = "Decrease", tint = HudNeon, modifier = Modifier.size(16.dp))
                     }
                     Text(
                         text = String.format(Locale.US, "%.2f", value),
                         color = HudNeon,
                         fontFamily = mono,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     )
                     IconButton(onClick = { onValueChange((value + 0.05f).coerceIn(0.5f, 2.0f)) }) {
-                        Icon(Icons.Filled.Add, contentDescription = "Increase", tint = HudNeon, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Add, contentDescription = "Increase", tint = HudNeon, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -729,6 +787,7 @@ private fun AxisStepperRow(
                 value = value,
                 onValueChange = { onValueChange(it.coerceIn(0.5f, 2.0f)) },
                 valueRange = 0.5f..2.0f,
+                modifier = Modifier.height(26.dp),
                 colors = SliderDefaults.colors(thumbColor = HudNeon, activeTrackColor = HudPrimary)
             )
         }
@@ -762,20 +821,20 @@ private fun MacroSubPanel(
                 text = "MACRO ${if (macros.isEmpty()) 0 else safeIdx + 1}/${macros.size}",
                 color = Color.White,
                 fontFamily = mono,
-                fontSize = 13.sp
+                fontSize = 12.sp
             )
         }
         OutlinedButton(
             onClick = onCreateQuickMacro,
             border = BorderStroke(1.dp, HudPrimary),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
         ) {
-            Text("+ TRIGGER", color = HudNeon, fontSize = 10.sp)
+            Text("+ TRIGGER", color = HudNeon, fontSize = 9.sp)
         }
     }
 
     if (current == null) {
-        Text("Tap + TRIGGER to create a macro.", color = HudLight, fontSize = 12.sp)
+        Text("Tap + TRIGGER to create a macro.", color = HudLight, fontSize = 11.sp)
         return
     }
 
@@ -787,26 +846,28 @@ private fun MacroSubPanel(
             OutlinedButton(
                 onClick = { selectedIdx = (safeIdx - 1).coerceAtLeast(0) },
                 enabled = safeIdx > 0,
-                border = BorderStroke(1.dp, HudBorder)
+                border = BorderStroke(1.dp, HudBorder),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("< Prev", color = HudLight, fontSize = 11.sp)
+                Text("< Prev", color = HudLight, fontSize = 10.sp)
             }
             OutlinedButton(
                 onClick = { selectedIdx = (safeIdx + 1).coerceAtMost(macros.lastIndex) },
                 enabled = safeIdx < macros.lastIndex,
-                border = BorderStroke(1.dp, HudBorder)
+                border = BorderStroke(1.dp, HudBorder),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("Next >", color = HudLight, fontSize = 11.sp)
+                Text("Next >", color = HudLight, fontSize = 10.sp)
             }
         }
     }
 
     Surface(
         color = HudCard,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, HudBorder)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -817,12 +878,14 @@ private fun MacroSubPanel(
                         text = "${current.triggerKey} • ${current.name}",
                         color = HudNeon,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = if (current.loop) "Loop x${current.maxIterations}" else "Single burst",
                         color = HudLight,
-                        fontSize = 11.sp
+                        fontSize = 10.sp
                     )
                 }
                 Switch(
@@ -832,24 +895,26 @@ private fun MacroSubPanel(
                 )
             }
 
-            Text("Ukuran tombol: ${current.buttonSizeDp}dp", color = HudLight, fontSize = 11.sp, fontFamily = mono)
+            Text("Size: ${current.buttonSizeDp}dp", color = HudLight, fontSize = 10.sp, fontFamily = mono)
             Slider(
                 value = current.buttonSizeDp.toFloat(),
                 onValueChange = { onUpdateMacro(current.copy(buttonSizeDp = it.roundToInt())) },
                 valueRange = 36f..80f,
+                modifier = Modifier.height(26.dp),
                 colors = SliderDefaults.colors(thumbColor = HudNeon, activeTrackColor = HudPrimary)
             )
 
             Text(
-                text = "Visibilitas tombol: ${(current.buttonAlpha * 100).roundToInt()}%",
+                text = "Alpha: ${(current.buttonAlpha * 100).roundToInt()}%",
                 color = HudLight,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontFamily = mono
             )
             Slider(
                 value = current.buttonAlpha,
                 onValueChange = { onUpdateMacro(current.copy(buttonAlpha = it)) },
                 valueRange = 0.2f..1.0f,
+                modifier = Modifier.height(26.dp),
                 colors = SliderDefaults.colors(thumbColor = HudNeon, activeTrackColor = HudPrimary)
             )
         }
@@ -860,9 +925,13 @@ private fun MacroSubPanel(
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = HudPrimary, contentColor = Color.Black)
     ) {
-        Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("PASANG TARGET (${if (macroOverlayVisible) "AKTIF" else "TAMPILKAN"})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = "TARGET (${if (macroOverlayVisible) "ON" else "SHOW"})",
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp
+        )
     }
 }
 
@@ -875,26 +944,29 @@ private fun HudTileButton(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clickable { onClick() },
         color = if (active) Color(0xFF1A3E22) else HudCard,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, if (active) HudNeon else HudBorder)
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            modifier = Modifier.padding(vertical = 6.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = if (active) HudNeon else HudLight,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 color = if (active) HudNeon else Color.White,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

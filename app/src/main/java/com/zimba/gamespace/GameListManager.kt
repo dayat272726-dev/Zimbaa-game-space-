@@ -264,24 +264,16 @@ object GameListManager {
                 ShizukuHelper.exec("settings put global fps_limit ${settings.fpsLimit}")
             }
 
-            // 3. Resolution Scale (0.5x / 0.75x / 1.0x)
+            // 3. Resolution Scale (0.5x / 0.75x / 1.0x) — never alter DPI (wm density)
             val snapshot = PerGameSettingsRepository.getActiveSnapshot(context)
-            if (settings.resolutionScale >= 0.99f) {
-                ShizukuHelper.exec("wm size reset")
-                ShizukuHelper.exec("wm density reset")
-            } else if (snapshot != null && snapshot.wmSize.contains("x")) {
+            if (settings.resolutionScale < 0.99f && snapshot != null && snapshot.wmSize.contains("x")) {
                 val parts = snapshot.wmSize.split("x")
                 val baseW = parts.getOrNull(0)?.toIntOrNull()
                 val baseH = parts.getOrNull(1)?.toIntOrNull()
-                val baseDpi = snapshot.wmDensity.toIntOrNull()
                 if (baseW != null && baseH != null && baseW > 0 && baseH > 0) {
                     val scaledW = ((baseW * settings.resolutionScale).roundToInt() / 2) * 2
                     val scaledH = ((baseH * settings.resolutionScale).roundToInt() / 2) * 2
                     ShizukuHelper.exec("wm size ${scaledW}x${scaledH}")
-                    if (baseDpi != null && baseDpi > 0) {
-                        val scaledDpi = (baseDpi * settings.resolutionScale).roundToInt().coerceAtLeast(120)
-                        ShizukuHelper.exec("wm density $scaledDpi")
-                    }
                 }
             }
 
@@ -377,9 +369,14 @@ object GameListManager {
                 ShizukuHelper.exec("settings delete global fps_limit")
                 ShizukuHelper.exec("settings put global zen_mode 0")
             }
-            val resetSize = ShizukuHelper.exec("wm size reset")
-            val resetDensity = ShizukuHelper.exec("wm density reset")
-            allOk = resetSize.isSuccess && resetDensity.isSuccess
+            // Restore wm size only if resolution scale was modified; never touch wm density
+            val currentGame = snapshot?.activeGamePackage.orEmpty()
+            val wasScaled = currentGame.isNotBlank() &&
+                PerGameSettingsRepository.getGameSettings(appContext, currentGame).resolutionScale < 0.99f
+            if (wasScaled) {
+                val resetSize = ShizukuHelper.exec("wm size reset")
+                allOk = resetSize.isSuccess
+            }
         }
 
         try {

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
@@ -54,7 +54,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.zimba.app.AppLanguage
+import com.zimba.app.LocaleManager
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaCardBorder
 import com.zimba.app.ui.theme.ZimbaCardElevated
@@ -99,6 +100,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settingsVersion by PerGameSettingsRepository.settingsVersion.collectAsState()
+    val currentLanguage by LocaleManager.language.collectAsState()
+    val strings = LocaleManager.rememberStrings()
 
     var defaultSettings by remember(settingsVersion) {
         mutableStateOf(PerGameSettingsRepository.getDefaultSettings(context))
@@ -116,15 +119,17 @@ fun SettingsScreen(
         statusMessage = if (granted) "Notification permission granted" else "Notification permission denied"
     }
 
-    val overlayGranted = Settings.canDrawOverlays(context)
-    val usageStatsGranted = hasUsageStatsPermission(context)
-    val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS
-        ) == PackageManager.PERMISSION_GRANTED
-    } else {
-        true
+    val overlayGranted = remember(settingsVersion) { Settings.canDrawOverlays(context) }
+    val usageStatsGranted = remember(settingsVersion) { hasUsageStatsPermission(context) }
+    val notifGranted = remember(settingsVersion) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
     }
 
     Column(
@@ -136,10 +141,52 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "SETTINGS",
+            text = strings.settingsTitle,
             style = MaterialTheme.typography.headlineMedium,
             color = Color.White
         )
+
+        // Language Switcher Card (Indonesia / English)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = ZimbaCardSurface),
+            border = BorderStroke(1.dp, ZimbaCardBorder),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Language, contentDescription = null, tint = ZimbaNeonGreen)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.languageTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
+                Text(strings.languageSubtitle, color = ZimbaLightGreen, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = currentLanguage == lang,
+                            onClick = { LocaleManager.setLanguage(context, lang) },
+                            label = {
+                                Text(
+                                    text = lang.displayName,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ZimbaForestGreen,
+                                selectedLabelColor = Color.Black,
+                                containerColor = ZimbaCardElevated,
+                                labelColor = ZimbaLightGreen
+                            ),
+                            modifier = Modifier.testTag("lang_${lang.code}_chip")
+                        )
+                    }
+                }
+            }
+        }
 
         // Activation & Privilege Status Card
         Card(
@@ -159,16 +206,18 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Security, contentDescription = null, tint = ZimbaNeonGreen)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Privilege Status", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(strings.privilegeStatus, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                     ConnectionStatusPill(privilegeState)
                 }
 
                 Text(
-                    text = "Last shell status: ${privilegeState.lastResultSummary}",
+                    text = "${strings.lastShellStatus}: ${privilegeState.lastResultSummary}",
                     color = ZimbaLightGreen,
                     fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,13 +233,13 @@ fun SettingsScreen(
                             contentColor = Color.Black
                         )
                     ) {
-                        Text("Grant Shizuku", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.grantShizuku, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onOpenActivationGuide,
                         border = BorderStroke(1.dp, ZimbaForestGreen)
                     ) {
-                        Text("Activation Guide", color = ZimbaNeonGreen, fontSize = 12.sp)
+                        Text(strings.activationGuide, color = ZimbaNeonGreen, fontSize = 12.sp)
                     }
                 }
 
@@ -200,7 +249,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Root Fallback (${if (privilegeState.isRootAvailable) "su available" else "no su"})",
+                        text = "${strings.rootFallback} (${if (privilegeState.isRootAvailable) "su available" else "no su"})",
                         color = Color.White,
                         fontSize = 13.sp
                     )
@@ -228,10 +277,12 @@ fun SettingsScreen(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Required Android Permissions", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(strings.requiredPermissions, style = MaterialTheme.typography.titleMedium, color = Color.White)
                 PermissionRow(
                     title = "Floating Overlay (SYSTEM_ALERT_WINDOW)",
                     granted = overlayGranted,
+                    badgeLabel = strings.grantedLabel,
+                    grantLabel = strings.grantBtn,
                     onGrantClick = {
                         context.startActivity(
                             Intent(
@@ -244,6 +295,8 @@ fun SettingsScreen(
                 PermissionRow(
                     title = "Game Exit Detection (PACKAGE_USAGE_STATS)",
                     granted = usageStatsGranted,
+                    badgeLabel = strings.grantedLabel,
+                    grantLabel = strings.grantBtn,
                     onGrantClick = {
                         context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     }
@@ -252,15 +305,20 @@ fun SettingsScreen(
                     PermissionRow(
                         title = "Session Alerts (POST_NOTIFICATIONS)",
                         granted = notifGranted,
+                        badgeLabel = strings.grantedLabel,
+                        grantLabel = strings.grantBtn,
                         onGrantClick = {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     )
                 }
                 val accConnected by ZimbaTouchService.isConnected.collectAsState()
+                val shizukuReady = privilegeState.isConnected
                 PermissionRow(
-                    title = "Touch Engine (ZimbaTouchService Accessibility)",
-                    granted = accConnected,
+                    title = strings.touchEnginePermTitle,
+                    granted = accConnected || shizukuReady,
+                    badgeLabel = if (shizukuReady && !accConnected) strings.grantedShizukuLabel else strings.grantedLabel,
+                    grantLabel = strings.grantBtn,
                     onGrantClick = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
@@ -285,7 +343,7 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.CleaningServices, contentDescription = null, tint = ZimbaNeonGreen)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Background Killer List", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(strings.bgKillerTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                     Text(
                         text = if (killSelection.isEmpty()) {
@@ -324,7 +382,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Tune, contentDescription = null, tint = ZimbaNeonGreen)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Default Per-Game Overrides", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(strings.defaultOverridesTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
                 }
 
                 Text("Default Refresh Rate", color = ZimbaLightGreen, fontSize = 12.sp)
@@ -422,7 +480,7 @@ fun SettingsScreen(
                     } else {
                         GameListManager.restoreOriginalSettings(context, showNotification = false)
                     }
-                    statusMessage = "All display, refresh rate, and DND settings restored."
+                    statusMessage = strings.settingsRestoredMsg
                 }
             },
             modifier = Modifier
@@ -437,7 +495,7 @@ fun SettingsScreen(
         ) {
             Icon(Icons.Filled.Restore, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Restore all settings", fontWeight = FontWeight.Bold)
+            Text(strings.restoreAllSettings, fontWeight = FontWeight.Bold)
         }
 
         if (statusMessage.isNotBlank()) {
@@ -505,6 +563,8 @@ fun SettingsScreen(
 private fun PermissionRow(
     title: String,
     granted: Boolean,
+    badgeLabel: String,
+    grantLabel: String,
     onGrantClick: () -> Unit
 ) {
     Row(
@@ -525,7 +585,7 @@ private fun PermissionRow(
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "GRANTED",
+                    text = badgeLabel,
                     color = ZimbaNeonGreen,
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 10.sp,
@@ -537,7 +597,7 @@ private fun PermissionRow(
                 onClick = onGrantClick,
                 border = BorderStroke(1.dp, ZimbaForestGreen)
             ) {
-                Text("Grant", color = ZimbaNeonGreen, fontSize = 11.sp)
+                Text(grantLabel, color = ZimbaNeonGreen, fontSize = 11.sp)
             }
         }
     }

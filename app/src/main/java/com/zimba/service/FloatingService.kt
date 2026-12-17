@@ -38,6 +38,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.R
+import com.zimba.app.LocaleManager
 import com.zimba.app.MainActivity
 import com.zimba.data.Macro
 import com.zimba.data.MacroEvent
@@ -109,6 +110,10 @@ class FloatingService : Service() {
     private var overlayView: ComposeView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
+    private var snapAnimator: ValueAnimator? = null
+    private var savedBubbleX: Int = 0
+    private var savedBubbleY: Int = 0
+    private var hasSavedBubblePos: Boolean = false
 
     private var targetGamePackage: String = ""
     private var gameWatcherJob: Job? = null
@@ -128,6 +133,7 @@ class FloatingService : Service() {
     override fun onCreate() {
         super.onCreate()
         PerGameSettingsRepository.init(this)
+        LocaleManager.init(this)
         TouchSettingsManager.init(this)
         MacroRepository.initAndSeedIfEmpty(this)
 
@@ -184,6 +190,19 @@ class FloatingService : Service() {
                 showFloatingOverlay()
                 startOverlaySyncLoop()
                 startGameExitWatcher()
+
+                // Silently prepare touch engine & pointer speed via Shizuku if active
+                if (ShizukuHelper.isActive()) {
+                    serviceScope.launch(Dispatchers.IO) {
+                        val ts = TouchSettingsManager.current
+                        if (ts.autodragEnabled || ts.sensitivityEnabled || ts.macroOverlayVisible) {
+                            TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
+                        }
+                        if (ts.sensitivityEnabled) {
+                            TouchGestureDispatcher.syncPointerSpeedViaShizuku()
+                        }
+                    }
+                }
             }
         }
         return START_STICKY
@@ -221,7 +240,7 @@ class FloatingService : Service() {
                     placementMode = macroPlacementState.value,
                     onExitPlacementMode = {
                         macroPlacementState.value = false
-                        isExpandedState.value = true
+                        setOverlayExpanded(true)
                     }
                 )
             }
@@ -342,15 +361,16 @@ class FloatingService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (12 * density).toInt()
-            y = (160 * density).toInt()
+            x = (10 * density).toInt()
+            y = (140 * density).toInt()
         }
         overlayParams = params
+        savedBubbleX = params.x
+        savedBubbleY = params.y
 
         val composeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(lifecycleOwner)
@@ -362,6 +382,8 @@ class FloatingService : Service() {
                 val touchSettings by TouchSettingsManager.settingsFlow.collectAsState()
                 val macros by MacroRepository.getAll(this@FloatingService).collectAsState(initial = emptyList())
                 val accConnected by ZimbaTouchService.isConnected.collectAsState()
+                val privilegeState by ShizukuHelper.state.collectAsState()
+                val shizukuConnected = privilegeState.isConnected
 
                 FloatingHudOverlayUi(
                     expanded = isExpandedState.value,
@@ -372,6 +394,7 @@ class FloatingService : Service() {
                     touchSettings = touchSettings,
                     macros = macros,
                     accessibilityConnected = accConnected,
+                    shizukuActive = shizukuConnected,
                     dndEnabled = isDndEnabledState.value,
                     crosshairEnabled = isCrosshairEnabledState.value,
                     dragAreaEditing = dragAreaEditingState.value,
@@ -380,20 +403,23 @@ class FloatingService : Service() {
                     statusFeedback = statusFeedbackState.value,
                     onSectionChange = { hudSectionState.value = it },
                     onToggleExpand = { expand ->
-                        isExpandedState.value = expand
-                        if (!expand) {
-                            hudSectionState.value = HudSection.MAIN
-                        }
+                        setOverlayExpanded(expand)
                     },
                     onToggleAutoDrag = {
                         val next = !touchSettings.autodragEnabled
                         TouchSettingsManager.updateAsync(this@FloatingService) {
                             it.copy(autodragEnabled = next)
                         }
-                        statusFeedbackState.value = if (next) {
-                            if (accConnected) "Auto Drag ON" else "Auto Drag ON (Enable Accessibility)"
-                        } else {
-                            "Auto Drag OFF"
+                        if (next && shizukuConnected && !accConnected) {
+                            serviceScope.launch(Dispatchers.IO) {
+                                TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
+                            }
+                        }
+                        statusFeedbackState.value = when {
+                            !next -> "Auto Drag OFF"
+                            accConnected -> "Auto Drag ON"
+                            shizukuConnected -> "Auto Drag ON (Shizuku)"
+                            else -> "Auto Drag ON (Setup needed)"
                         }
                     },
                     onToggleCrosshair = {
@@ -467,13 +493,21 @@ class FloatingService : Service() {
                         TouchSettingsManager.updateAsync(this@FloatingService) { updated }
                         dragAreaEditingState.value = false
                         touchInputFilter.syncWithSettings(updated, editorMode = false)
-                        statusFeedbackState.value = "TERSIMPAN (X:${String.format(Locale.US, "%.2f", updated.axisXScale)} Y:${String.format(Locale.US, "%.2f", updated.axisYScale)})"
+                        if (ShizukuHelper.isActive()) {
+                            serviceScope.launch(Dispatchers.IO) {
+                                TouchGestureDispatcher.syncPointerSpeedViaShizuku()
+                                if (updated.sensitivityEnabled) {
+                                    TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
+                                }
+                            }
+                        }
+                        statusFeedbackState.value = "SAVED (X:${String.format(Locale.US, "%.2f", updated.axisXScale)} Y:${String.format(Locale.US, "%.2f", updated.axisYScale)})"
                     },
                     onToggleDragAreaEditor = { editing ->
                         dragAreaEditingState.value = editing
                         touchInputFilter.syncWithSettings(touchSettings, editorMode = editing)
                         if (editing) {
-                            isExpandedState.value = false
+                            setOverlayExpanded(false)
                         }
                     },
                     onUpdateMacro = { updatedMacro ->
@@ -511,9 +545,14 @@ class FloatingService : Service() {
                         TouchSettingsManager.updateAsync(this@FloatingService) {
                             it.copy(macroOverlayVisible = true)
                         }
+                        if (ShizukuHelper.isActive()) {
+                            serviceScope.launch(Dispatchers.IO) {
+                                TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
+                            }
+                        }
                         macroPlacementState.value = nextVisible
                         if (nextVisible) {
-                            isExpandedState.value = false
+                            setOverlayExpanded(false)
                         }
                     },
                     onOpenAccessibilitySettings = {
@@ -585,19 +624,69 @@ class FloatingService : Service() {
         }
     }
 
+    private fun setOverlayExpanded(expand: Boolean) {
+        snapAnimator?.cancel()
+        isExpandedState.value = expand
+        if (!expand) {
+            hudSectionState.value = HudSection.MAIN
+        }
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val margin = (8 * density).toInt()
+        val screenW = metrics.widthPixels
+        val screenH = metrics.heightPixels
+
+        if (expand) {
+            if (!hasSavedBubblePos) {
+                savedBubbleX = params.x
+                savedBubbleY = params.y
+                hasSavedBubblePos = true
+            }
+            val panelW = (264 * density).toInt().coerceAtMost((screenW - margin * 2).coerceAtLeast(180))
+            val estPanelH = (400 * density).toInt().coerceAtMost((screenH - margin * 2).coerceAtLeast(220))
+            params.width = panelW
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            params.x = params.x.coerceIn(margin, (screenW - panelW - margin).coerceAtLeast(margin))
+            params.y = params.y.coerceIn(margin, (screenH - estPanelH - margin).coerceAtLeast(margin))
+        } else {
+            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            if (hasSavedBubblePos) {
+                val bubbleSize = (54 * density).toInt()
+                params.x = savedBubbleX.coerceIn(margin, (screenW - bubbleSize - margin).coerceAtLeast(margin))
+                params.y = savedBubbleY.coerceIn(margin, (screenH - bubbleSize - margin).coerceAtLeast(margin))
+                hasSavedBubblePos = false
+            }
+        }
+        try {
+            windowManager.updateViewLayout(view, params)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun snapToNearestEdge(view: View, params: WindowManager.LayoutParams) {
+        if (isExpandedState.value) return
+        snapAnimator?.cancel()
         val screenWidth = resources.displayMetrics.widthPixels
-        val margin = (10 * resources.displayMetrics.density).toInt()
-        val viewWidth = view.width.coerceAtLeast((54 * resources.displayMetrics.density).toInt())
+        val screenHeight = resources.displayMetrics.heightPixels
+        val margin = (8 * resources.displayMetrics.density).toInt()
+        val viewWidth = view.width.coerceAtLeast((48 * resources.displayMetrics.density).toInt())
+        val viewHeight = view.height.coerceAtLeast((48 * resources.displayMetrics.density).toInt())
+        params.y = params.y.coerceIn(margin, (screenHeight - viewHeight - margin).coerceAtLeast(margin))
         val targetX = if (params.x + viewWidth / 2 < screenWidth / 2) {
             margin
         } else {
             (screenWidth - viewWidth - margin).coerceAtLeast(margin)
         }
-        ValueAnimator.ofInt(params.x, targetX).apply {
-            duration = 200L
+        savedBubbleX = targetX
+        savedBubbleY = params.y
+        snapAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
+            duration = 180L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
+                if (isExpandedState.value) return@addUpdateListener
                 params.x = anim.animatedValue as Int
                 try {
                     windowManager.updateViewLayout(view, params)

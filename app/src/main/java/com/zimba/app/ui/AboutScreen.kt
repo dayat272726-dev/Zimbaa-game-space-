@@ -29,11 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import com.zimba.app.LocaleManager
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaCardBorder
 import com.zimba.app.ui.theme.ZimbaCardSurface
@@ -46,6 +45,8 @@ import com.zimba.app.ui.theme.ZimbaNeonGreen
 fun AboutScreen(
     modifier: Modifier = Modifier
 ) {
+    val strings = LocaleManager.rememberStrings()
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -55,7 +56,7 @@ fun AboutScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "ABOUT ZIMBA",
+            text = strings.aboutTitle,
             style = MaterialTheme.typography.headlineMedium,
             color = Color.White
         )
@@ -97,7 +98,7 @@ fun AboutScreen(
                         color = ZimbaNeonGreen
                     )
                     Text(
-                        text = "Version 1.0.0 • Green Performance Edition",
+                        text = "Version 1.0.7 • Green Performance Edition",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
                         color = ZimbaLightGreen
@@ -132,18 +133,18 @@ fun AboutScreen(
                         tint = ZimbaNeonGreen
                     )
                     Text(
-                        text = "Disclaimer & Safety Guarantee",
+                        text = strings.aboutDisclaimerTitle,
                         style = MaterialTheme.typography.titleMedium,
                         color = ZimbaNeonGreen
                     )
                 }
                 Text(
-                    text = stringResource(R.string.about_disclaimer),
+                    text = strings.aboutDisclaimer,
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White
                 )
                 Text(
-                    text = "Zero /proc/<pid>/mem access, zero native binary injection, and automatic display restoration upon exiting every boosted game.",
+                    text = strings.aboutSafetySub,
                     style = MaterialTheme.typography.bodyMedium,
                     color = ZimbaLightGreen
                 )
@@ -161,7 +162,7 @@ fun AboutScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Credits & Technology",
+                    text = strings.aboutCreditsTitle,
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White
                 )
@@ -169,7 +170,7 @@ fun AboutScreen(
                 CreditRow("UI Toolkit", "Jetpack Compose + Material 3")
                 CreditRow("Telemetry", "SurfaceFlinger / gfxinfo / Choreographer")
                 CreditRow("Thermal & Ping", "sysfs thermal_zone / Battery / ICMP 8.8.8.8")
-                CreditRow("Display Tuning", "Android settings, wm size/density, zen_mode")
+                CreditRow("Display Tuning", "Android settings, zen_mode, wm size")
             }
         }
     }
