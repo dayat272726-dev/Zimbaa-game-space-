@@ -28,9 +28,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +51,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,6 +222,12 @@ class MainActivity : ComponentActivity() {
                             }.getOrDefault(false)
                         }
                         var stage by remember { mutableStateOf(AppStage.SPLASH) }
+                        var pendingCrashLog by remember {
+                            mutableStateOf(
+                                runCatching { ZimbaApplication.readLastCrash(appCtx) }.getOrNull()
+                            )
+                        }
+                        val clipboardManager = LocalClipboardManager.current
 
                         LaunchedEffect(stage) {
                             Log.d("Zimba", "MainActivity stage -> $stage (onboardingDone=$onboardingDone)")
@@ -258,6 +270,62 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+
+                        if (stage != AppStage.SPLASH && !pendingCrashLog.isNullOrBlank()) {
+                            val crashText = pendingCrashLog.orEmpty()
+                            AlertDialog(
+                                onDismissRequest = {
+                                    ZimbaApplication.clearLastCrash(appCtx)
+                                    pendingCrashLog = null
+                                },
+                                containerColor = Color(0xFF141C14),
+                                title = {
+                                    Text(
+                                        text = "Crash Log Terakhir",
+                                        color = ZimbaNeonGreen,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                text = {
+                                    Column(
+                                        modifier = Modifier.verticalScroll(rememberScrollState())
+                                    ) {
+                                        Text(
+                                            text = crashText,
+                                            color = Color.White,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            runCatching {
+                                                clipboardManager.setText(AnnotatedString(crashText))
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "Crash log disalin",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    ) {
+                                        Text("Salin Log", color = ZimbaNeonGreen)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(
+                                        onClick = {
+                                            ZimbaApplication.clearLastCrash(appCtx)
+                                            pendingCrashLog = null
+                                        }
+                                    ) {
+                                        Text("Tutup", color = ZimbaLightGreen)
+                                    }
+                                }
+                            )
                         }
                     }
                 }
