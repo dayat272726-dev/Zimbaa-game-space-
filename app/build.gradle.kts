@@ -69,7 +69,7 @@ android {
     includeInBundle = true
   }
 
-  // Prevent AAPT from compressing .tflite models (TFLite requires uncompressed mmap)
+  // Prevent AAPT from compressing .tflite models (LiteRT requires uncompressed mmap)
   androidResources {
     noCompress += "tflite"
   }
@@ -128,11 +128,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
-  // TFLite — for Detector.kt screen-capture target detection.
-  // Exclude tensorflow-lite-api to avoid duplicate `org.tensorflow.lite` namespace error.
-  implementation("org.tensorflow:tensorflow-lite:2.14.0") {
-    exclude(group = "org.tensorflow", module = "tensorflow-lite-api")
-  }
+  // LiteRT (successor to TensorFlow Lite) — for Detector.kt screen-capture target detection.
+  // LiteRT uses a different namespace so it does NOT conflict with the old TFLite namespace.
+  implementation("com.google.ai.edge.litert:litert:2.4.1")
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)
