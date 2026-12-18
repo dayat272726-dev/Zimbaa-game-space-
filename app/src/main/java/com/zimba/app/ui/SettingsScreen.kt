@@ -17,8 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,7 +89,6 @@ import com.zimba.shizuku.PrivilegeState
 import com.zimba.shizuku.ShizukuHelper
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     privilegeState: PrivilegeState,
@@ -407,7 +404,7 @@ fun SettingsScreen(
                 }
 
                 Text("Default Refresh Rate", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(60, 90, 120).forEach { hz ->
                         FilterChip(
                             selected = defaultSettings.refreshRateHz == hz,
@@ -428,7 +425,7 @@ fun SettingsScreen(
                 }
 
                 Text("Default FPS Limit", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(30 to "30", 45 to "45", 60 to "60", 90 to "90", 0 to "Unlimited").forEach { (fps, label) ->
                         FilterChip(
                             selected = defaultSettings.fpsLimit == fps,
@@ -449,7 +446,7 @@ fun SettingsScreen(
                 }
 
                 Text("Default Resolution Scale", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(0.5f to "0.5x", 0.75f to "0.75x", 1.0f to "1.0x").forEach { (scale, label) ->
                         FilterChip(
                             selected = defaultSettings.resolutionScale == scale,
@@ -470,7 +467,7 @@ fun SettingsScreen(
                 }
 
                 Text("Default Color Mode", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     ColorMode.entries.forEach { mode ->
                         FilterChip(
                             selected = defaultSettings.colorMode == mode,

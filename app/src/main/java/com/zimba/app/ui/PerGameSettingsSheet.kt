@@ -3,8 +3,6 @@ package com.zimba.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,7 +58,7 @@ import com.zimba.gamespace.GameAppInfo
 import com.zimba.gamespace.PerGameSettings
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PerGameSettingsSheet(
     game: GameAppInfo,
@@ -121,7 +119,7 @@ fun PerGameSettingsSheet(
 
             // Refresh Rate
             SettingSectionLabel("Refresh Rate (peak / min Hz)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZimbaWrapRow(horizontalSpacing = 8.dp) {
                 listOf(60, 90, 120).forEach { hz ->
                     GreenChoiceChip(
                         label = "${hz}Hz",
@@ -136,7 +134,7 @@ fun PerGameSettingsSheet(
 
             // FPS Limit
             SettingSectionLabel("FPS Limit (settings global fps_limit)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZimbaWrapRow(horizontalSpacing = 8.dp) {
                 listOf(30 to "30", 45 to "45", 60 to "60", 90 to "90", 0 to "Unlimited").forEach { (fps, label) ->
                     GreenChoiceChip(
                         label = label,
@@ -151,7 +149,7 @@ fun PerGameSettingsSheet(
 
             // Resolution Scale
             SettingSectionLabel("Resolution Scale (wm size & density)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZimbaWrapRow(horizontalSpacing = 8.dp) {
                 listOf(0.5f to "0.5x", 0.75f to "0.75x", 1.0f to "1.0x").forEach { (scale, label) ->
                     GreenChoiceChip(
                         label = label,
@@ -166,7 +164,7 @@ fun PerGameSettingsSheet(
 
             // Color Mode
             SettingSectionLabel("Display Color Mode")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZimbaWrapRow(horizontalSpacing = 8.dp) {
                 ColorMode.entries.forEach { mode ->
                     GreenChoiceChip(
                         label = mode.label,

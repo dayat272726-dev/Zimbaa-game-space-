@@ -14,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -83,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zimba.app.ui.ZimbaWrapRow
 import com.zimba.app.ui.theme.JetBrainsMonoFontFamily
 import com.zimba.app.ui.theme.ZimbaAmberAlert
 import com.zimba.app.ui.theme.ZimbaCardBorder
@@ -166,7 +165,6 @@ class TouchTestActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameLabContent(
     isFullscreen: Boolean = false,
@@ -296,9 +294,9 @@ fun GameLabContent(
         }
 
         // Mode Selector Chips
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ZimbaWrapRow(
+            horizontalSpacing = 8.dp,
+            verticalSpacing = 6.dp
         ) {
             LabMode.entries.forEach { mode ->
                 FilterChip(

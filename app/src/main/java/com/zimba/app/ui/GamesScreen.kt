@@ -16,8 +16,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,7 +99,7 @@ import com.zimba.shizuku.PrivilegeState
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GamesScreen(
     privilegeState: PrivilegeState,
@@ -463,7 +461,7 @@ fun GamesScreen(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 11.sp
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp, verticalSpacing = 6.dp) {
                     ActiveFeatureChip("Touch Optimize")
                     ActiveFeatureChip("Overlay HUD")
                     if (touchSettings.autodragEnabled) ActiveFeatureChip("Auto Drag")

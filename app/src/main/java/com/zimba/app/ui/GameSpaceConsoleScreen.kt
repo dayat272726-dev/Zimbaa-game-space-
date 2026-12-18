@@ -15,8 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,7 +101,6 @@ private enum class ConsoleTab(val label: String, val icon: ImageVector) {
  * Zayon-inspired Game Space Console in Zimba's Green theme (matching Video 1:
  * Pilih Game, Performa chart + RAM cleaner, Baterai thermal monitor, Grafis preset tuning).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameSpaceConsoleScreen(
     games: List<GameAppInfo>,
@@ -532,7 +529,6 @@ private fun ConsoleBatteryTab(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConsoleGraphicsTab(
     context: Context,
@@ -571,7 +567,7 @@ private fun ConsoleGraphicsTab(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Refresh Rate", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(60, 90, 120).forEach { hz ->
                         FilterChip(
                             selected = settings.refreshRateHz == hz,
@@ -588,7 +584,7 @@ private fun ConsoleGraphicsTab(
                 }
 
                 Text("Resolusi Game", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(0.5f to "50%", 0.75f to "75%", 1.0f to "100%").forEach { (scale, label) ->
                         FilterChip(
                             selected = settings.resolutionScale == scale,
@@ -605,7 +601,7 @@ private fun ConsoleGraphicsTab(
                 }
 
                 Text("Batas FPS", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     listOf(30 to "30", 45 to "45", 60 to "60", 90 to "90", 0 to "Maks").forEach { (fps, label) ->
                         FilterChip(
                             selected = settings.fpsLimit == fps,
@@ -622,7 +618,7 @@ private fun ConsoleGraphicsTab(
                 }
 
                 Text("Mode Warna", color = ZimbaLightGreen, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZimbaWrapRow(horizontalSpacing = 8.dp) {
                     ColorMode.entries.forEach { mode ->
                         FilterChip(
                             selected = settings.colorMode == mode,
