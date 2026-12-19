@@ -31,28 +31,12 @@ object TouchGestureDispatcher {
     fun isReady(): Boolean = ZimbaTouchService.isRunning() || ShizukuHelper.isActive()
 
     /**
-     * Attempts to enable ZimbaTouchService silently using Shizuku WRITE_SECURE_SETTINGS
-     * so users connected to Shizuku don't have to manually visit Accessibility Settings.
+     * Checks whether ZimbaTouchService is already enabled by the user.
+     * No longer silently force-enables AccessibilityService via Shizuku because
+     * automated accessibility gestures can block normal screen touches.
      */
     suspend fun ensureTouchEngineViaShizuku(context: Context): Boolean {
-        if (ZimbaTouchService.isRunning()) return true
-        if (!ShizukuHelper.isActive()) return false
-
-        val component = "${context.packageName}/${ZimbaTouchService::class.java.name}"
-        val current = ShizukuHelper.exec("settings get secure enabled_accessibility_services").stdout.trim()
-        if (current.contains(component)) {
-            ShizukuHelper.exec("settings put secure accessibility_enabled 1")
-            return true
-        }
-        val nextValue = if (current.isBlank() || current == "null") {
-            component
-        } else {
-            "$current:$component"
-        }
-        val res = ShizukuHelper.exec(
-            "settings put secure enabled_accessibility_services \"$nextValue\" && settings put secure accessibility_enabled 1"
-        )
-        return res.isSuccess
+        return ZimbaTouchService.isRunning()
     }
 
     fun executeMacro(context: Context, macro: Macro, events: List<MacroEvent>) {

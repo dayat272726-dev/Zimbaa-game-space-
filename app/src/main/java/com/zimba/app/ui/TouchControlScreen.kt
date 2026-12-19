@@ -351,7 +351,7 @@ private fun AutoDragSection(
                         Column {
                             Text("Auto Drag Stabilizer", color = Color.White, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "Detects fast upward drag (<300ms, dy<-50px) & compensates overshoot + tilt",
+                                "Mode passthrough: atur profil drag & area tanpa menekan otomatis atau memblokir layar",
                                 color = ZimbaLightGreen,
                                 fontSize = 11.sp
                             )

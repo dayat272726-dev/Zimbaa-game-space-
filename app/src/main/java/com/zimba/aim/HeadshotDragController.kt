@@ -19,7 +19,10 @@ class HeadshotDragController(
     private val minDragInterval = 100L
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    @Volatile var autoInjectEnabled: Boolean = false
+
     fun onDetection(target: AimEngine.Target?) {
+        if (!autoInjectEnabled) return
         if (!touchObserver.isUserTouching) return
 
         val now = System.currentTimeMillis()

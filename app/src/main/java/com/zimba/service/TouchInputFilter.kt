@@ -34,8 +34,9 @@ class TouchInputFilter(private val context: Context) {
 
     fun syncWithSettings(settings: TouchSettings, editorMode: Boolean = isEditorMode) {
         isEditorMode = editorMode
-        val shouldShow = editorMode ||
-            ((settings.autodragEnabled || settings.sensitivityEnabled) && ZimbaTouchService.isRunning())
+        // Only attach an interactive overlay when the user explicitly opens the Area Drag editor.
+        // Outside editor mode we never intercept or re-inject user touches over the game.
+        val shouldShow = editorMode
 
         if (!shouldShow) {
             detach()
@@ -88,7 +89,7 @@ class TouchInputFilter(private val context: Context) {
     private fun buildWindowFlags(editorMode: Boolean): Int {
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        return if (editorMode || ZimbaTouchService.isRunning()) {
+        return if (editorMode) {
             base
         } else {
             base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -194,7 +195,7 @@ class TouchInputFilter(private val context: Context) {
             if (editorMode) {
                 return handleEditorTouch(event, params)
             }
-            return handleGameObservationTouch(event)
+            return false
         }
 
         private fun handleEditorTouch(event: MotionEvent, params: WindowManager.LayoutParams): Boolean {
@@ -247,90 +248,10 @@ class TouchInputFilter(private val context: Context) {
             return false
         }
 
+        @SuppressWarnings("unused")
         private fun handleGameObservationTouch(event: MotionEvent): Boolean {
-            val touchService = ZimbaTouchService.getInstance() ?: return false
-            val settings = TouchSettingsManager.current
-
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    trajectory.clear()
-                    trajectory.add(
-                        TrajectoryPoint(
-                            x = event.rawX,
-                            y = event.rawY,
-                            timeMs = event.eventTime,
-                            pressure = event.pressure
-                        )
-                    )
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    trajectory.add(
-                        TrajectoryPoint(
-                            x = event.rawX,
-                            y = event.rawY,
-                            timeMs = event.eventTime,
-                            pressure = event.pressure
-                        )
-                    )
-                    return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    trajectory.add(
-                        TrajectoryPoint(
-                            x = event.rawX,
-                            y = event.rawY,
-                            timeMs = event.eventTime,
-                            pressure = event.pressure
-                        )
-                    )
-                    val snapshot = trajectory.toList()
-                    trajectory.clear()
-
-                    if (snapshot.isEmpty()) return true
-                    val first = snapshot.first()
-                    val last = snapshot.last()
-                    val totalDx = last.x - first.x
-                    val totalDy = last.y - first.y
-                    val durationMs = (last.timeMs - first.timeMs).coerceAtLeast(1L)
-
-                    if (settings.sensitivityEnabled) {
-                        touchService.dispatchScaledDrag(snapshot) {
-                            if (settings.autodragEnabled && totalDy < -50f && durationMs < 300L) {
-                                touchService.applyAutoDragCorrection(
-                                    totalDx = totalDx,
-                                    totalDy = totalDy,
-                                    durationMs = durationMs,
-                                    anchorX = last.x,
-                                    anchorY = last.y
-                                )
-                            }
-                        }
-                    } else if (settings.autodragEnabled && totalDy < -50f && durationMs < 300L) {
-                        // Forward primary gesture then apply Auto Drag overshoot/tilt correction
-                        touchService.dispatchSwipe(
-                            startX = first.x,
-                            startY = first.y,
-                            endX = last.x,
-                            endY = last.y,
-                            durationMs = durationMs.coerceIn(20L, 300L)
-                        ) {
-                            touchService.applyAutoDragCorrection(
-                                totalDx = totalDx,
-                                totalDy = totalDy,
-                                durationMs = durationMs,
-                                anchorX = last.x,
-                                anchorY = last.y
-                            )
-                        }
-                    } else if (abs(totalDx) < 8f && abs(totalDy) < 8f) {
-                        touchService.dispatchTap(last.x, last.y)
-                    } else {
-                        touchService.dispatchSwipe(first.x, first.y, last.x, last.y, durationMs)
-                    }
-                    return true
-                }
-            }
+            // Disabled intentionally: intercepting and re-injecting touch events via
+            // AccessibilityService blocks direct multi-touch input and causes auto-taps.
             return false
         }
     }

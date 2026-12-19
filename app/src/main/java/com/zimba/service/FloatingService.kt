@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.runtime.collectAsState
@@ -225,24 +226,22 @@ class FloatingService : Service() {
                 _isRunning.value = true
 
                 PerformanceMonitor.startMonitoring(this) { targetGamePackage }
-                showFloatingOverlay()
-                startOverlaySyncLoop()
                 startGameExitWatcher()
 
-                // Start Auto Drag Headshot only for FF or FF Max
+                // Start Auto Drag Headshot only for FF or FF Max (passthrough observer only)
                 val isFF = pkg == "com.dts.freefireth" || pkg == "com.dts.freefiremax"
                 if (isFF) {
                     startAimFeature()
                     startWatchdog(pkg)
                 }
 
-                // Silently prepare touch engine & pointer speed via Shizuku if active
+                startOverlaySyncLoop()
+                showFloatingOverlay()
+
+                // Apply native OS pointer speed via Shizuku if active (no Accessibility auto-enable)
                 if (ShizukuHelper.isActive()) {
                     serviceScope.launch(Dispatchers.IO) {
                         val ts = TouchSettingsManager.current
-                        if (ts.autodragEnabled || ts.sensitivityEnabled || ts.macroOverlayVisible) {
-                            TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
-                        }
                         if (ts.sensitivityEnabled) {
                             TouchGestureDispatcher.syncPointerSpeedViaShizuku()
                         }
@@ -504,16 +503,10 @@ class FloatingService : Service() {
                         TouchSettingsManager.updateAsync(this@FloatingService) {
                             it.copy(autodragEnabled = next)
                         }
-                        if (next && shizukuConnected && !accConnected) {
-                            serviceScope.launch(Dispatchers.IO) {
-                                TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
-                            }
-                        }
-                        statusFeedbackState.value = when {
-                            !next -> "Auto Drag OFF"
-                            accConnected -> "Auto Drag ON"
-                            shizukuConnected -> "Auto Drag ON (Shizuku)"
-                            else -> "Auto Drag ON (Setup needed)"
+                        statusFeedbackState.value = if (next) {
+                            "Auto Drag ON (Passthrough)"
+                        } else {
+                            "Auto Drag OFF"
                         }
                     },
                     onToggleCrosshair = {
@@ -590,9 +583,6 @@ class FloatingService : Service() {
                         if (ShizukuHelper.isActive()) {
                             serviceScope.launch(Dispatchers.IO) {
                                 TouchGestureDispatcher.syncPointerSpeedViaShizuku()
-                                if (updated.sensitivityEnabled) {
-                                    TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
-                                }
                             }
                         }
                         statusFeedbackState.value = "SAVED (X:${String.format(Locale.US, "%.2f", updated.axisXScale)} Y:${String.format(Locale.US, "%.2f", updated.axisYScale)})"
@@ -602,6 +592,7 @@ class FloatingService : Service() {
                         touchInputFilter.syncWithSettings(touchSettings, editorMode = editing)
                         if (editing) {
                             setOverlayExpanded(false)
+                            bringOverlayToFront()
                         }
                     },
                     onUpdateMacro = { updatedMacro ->
@@ -639,14 +630,10 @@ class FloatingService : Service() {
                         TouchSettingsManager.updateAsync(this@FloatingService) {
                             it.copy(macroOverlayVisible = true)
                         }
-                        if (ShizukuHelper.isActive()) {
-                            serviceScope.launch(Dispatchers.IO) {
-                                TouchGestureDispatcher.ensureTouchEngineViaShizuku(this@FloatingService)
-                            }
-                        }
                         macroPlacementState.value = nextVisible
                         if (nextVisible) {
                             setOverlayExpanded(false)
+                            bringOverlayToFront()
                         }
                     },
                     onOpenAccessibilitySettings = {
@@ -664,7 +651,8 @@ class FloatingService : Service() {
             }
         }
 
-        // Drag with edge snapping when collapsed
+        // Drag with edge snapping when collapsed, using system touch slop so taps reliably open the HUD
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -685,8 +673,14 @@ class FloatingService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - initialTouchX).toInt()
                     val dy = (event.rawY - initialTouchY).toInt()
-                    if (abs(dx) > 8 || abs(dy) > 8) {
-                        moved = true
+                    if (moved || abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        if (!moved) {
+                            moved = true
+                            val cancelEvent = MotionEvent.obtain(event)
+                            cancelEvent.action = MotionEvent.ACTION_CANCEL
+                            view.onTouchEvent(cancelEvent)
+                            cancelEvent.recycle()
+                        }
                         params.x = initialX + dx
                         params.y = (initialY + dy).coerceAtLeast(0)
                         try {
@@ -700,11 +694,16 @@ class FloatingService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moved) {
+                        moved = false
                         snapToNearestEdge(view, params)
                         true
                     } else {
                         false
                     }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    moved = false
+                    false
                 }
                 else -> false
             }
@@ -756,6 +755,16 @@ class FloatingService : Service() {
         }
         try {
             windowManager.updateViewLayout(view, params)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun bringOverlayToFront() {
+        val view = overlayView ?: return
+        val params = overlayParams ?: return
+        try {
+            windowManager.removeView(view)
+            windowManager.addView(view, params)
         } catch (_: Throwable) {
         }
     }
